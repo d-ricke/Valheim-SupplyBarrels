@@ -1,0 +1,698 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using BepInEx;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using HarmonyLib;
+using Jotunn.Configs;
+using Jotunn.Entities;
+using Jotunn.Managers;
+using Jotunn.Utils;
+using UnityEngine;
+
+namespace SupplyBarrels
+{
+    internal sealed class BarrelDef
+    {
+        public string Prefab;
+        public string DisplayName;
+        public string Item;
+        public int ItemAmount;
+        public bool FromValharvest;
+        public bool IsPotionShelf;
+        public string DefaultCosts;
+    }
+
+    /// <summary>Same names and values as OdinsFoodBarrels' PieceManager "Build Table Category" dropdown.</summary>
+    internal enum BuildTableCategory
+    {
+        Misc = 0,
+        Crafting = 1,
+        BuildingWorkbench = 2,
+        BuildingStonecutter = 3,
+        Furniture = 4,
+        DeepNorth = 5,
+        Feasts = 6,
+        Food = 7,
+        Meads = 8,
+        All = 100,
+        Custom = 99,
+    }
+
+    internal sealed class BarrelRuntime
+    {
+        public BarrelDef Def;
+        public ConfigEntry<bool> Enabled;
+        public ConfigEntry<string> AllowedItems;
+        public ConfigEntry<int> Columns;
+        public ConfigEntry<int> Rows;
+        public ConfigEntry<BuildTableCategory> TableCategory;
+        public ConfigEntry<string> CustomCategory;
+        public ConfigEntry<Piece.UsageTagFlags> MenuTags;
+        public ConfigEntry<string> Tools;
+        public ConfigEntry<string> CraftingCosts;
+        public ConfigurationManagerAttributes CustomCategoryAttributes;
+        public Piece.UsageTagFlags DefaultMenuTags;
+        public bool MenuTagsBound;
+        public GameObject PrefabObject;
+        public string[] ActiveTools = new[] { "Hammer" };
+        public bool ToolsInitialized;
+        public HashSet<string> AllowedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        public string AllowedRaw;
+        public List<string> DetectedPotions;
+    }
+
+    [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
+    [BepInDependency(Jotunn.Main.ModGuid)]
+    [BepInDependency("com.bepis.bepinex.configurationmanager", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency(OdinFoodBarrelsGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    [NetworkCompatibility(CompatibilityLevel.EveryoneMustHaveMod, VersionStrictness.Minor)]
+    public class Plugin : BaseUnityPlugin
+    {
+        public const string PluginGuid = "com.daeth.supplybarrels";
+        public const string PluginName = "SupplyBarrels";
+        public const string PluginVersion = "0.0.1";
+        public const string Category = "Supply Barrels";
+        internal const string OdinFoodBarrelsGuid = "gravebear.odinsfoodbarrels";
+        internal const string OdinCarrotBarrel = "OH_Carrots";
+
+        internal static ManualLogSource Log;
+        internal static Plugin Instance;
+
+        internal const int DefaultColumns = 6;
+        internal const int DefaultRows = 2;
+        internal const string DefaultCraftingCosts = "BronzeNails:15:True,FineWood:6:True";
+        internal static ConfigEntry<bool> ShowVisualItems;
+        internal static ConfigEntry<float> VisualScale;
+
+        internal static readonly Dictionary<string, BarrelRuntime> BarrelsByPrefab =
+            new Dictionary<string, BarrelRuntime>(StringComparer.Ordinal);
+
+        private static readonly List<BarrelDef> Definitions = new List<BarrelDef>
+        {
+            // Valharvest produce (skipped if Valharvest's item prefab is not loaded)
+            new BarrelDef { Prefab = "sb_barrel_apple",    DisplayName = "Apple Barrel",           Item = "apple",         ItemAmount = 10, FromValharvest = true },
+            new BarrelDef { Prefab = "sb_barrel_tomato",   DisplayName = "Tomato Barrel",          Item = "tomato",        ItemAmount = 10, FromValharvest = true },
+            new BarrelDef { Prefab = "sb_barrel_potato",   DisplayName = "Potato Barrel",          Item = "potato",        ItemAmount = 10, FromValharvest = true },
+            new BarrelDef { Prefab = "sb_barrel_corn",     DisplayName = "Corn Barrel",            Item = "corn",          ItemAmount = 10, FromValharvest = true },
+            new BarrelDef { Prefab = "sb_barrel_pumpkin",  DisplayName = "Pumpkin Barrel",         Item = "pumpkin",       ItemAmount = 10,  FromValharvest = true },
+            new BarrelDef { Prefab = "sb_barrel_garlic",   DisplayName = "Garlic Barrel",          Item = "garlic",        ItemAmount = 10, FromValharvest = true },
+            new BarrelDef { Prefab = "sb_barrel_pepper",   DisplayName = "Pepper Barrel",          Item = "pepper",        ItemAmount = 10, FromValharvest = true },
+            // Vanilla substances and drops
+            new BarrelDef { Prefab = "sb_barrel_resin",         DisplayName = "Resin Barrel",           Item = "Resin",         ItemAmount = 10 },
+            new BarrelDef { Prefab = "sb_barrel_greydwarfeye",  DisplayName = "Greydwarf Eye Barrel",   Item = "GreydwarfEye",  ItemAmount = 10 },
+            new BarrelDef { Prefab = "sb_barrel_bonefragments", DisplayName = "Bone Fragments Barrel",  Item = "BoneFragments", ItemAmount = 10 },
+            new BarrelDef { Prefab = "sb_barrel_coal",          DisplayName = "Coal Barrel",            Item = "Coal",          ItemAmount = 10 },
+            new BarrelDef { Prefab = "sb_barrel_tar",           DisplayName = "Tar Barrel",             Item = "Tar",           ItemAmount = 10 },
+            new BarrelDef { Prefab = "sb_barrel_chitin",        DisplayName = "Chitin Barrel",          Item = "Chitin",        ItemAmount = 10 },
+            new BarrelDef { Prefab = "sb_barrel_bloodbag",      DisplayName = "Bloodbag Barrel",        Item = "Bloodbag",      ItemAmount = 10 },
+            new BarrelDef { Prefab = "sb_barrel_entrails",      DisplayName = "Entrails Barrel",        Item = "Entrails",      ItemAmount = 10 },
+            new BarrelDef { Prefab = "sb_barrel_freezegland",   DisplayName = "Freeze Gland Barrel",    Item = "FreezeGland",   ItemAmount = 10 },
+            new BarrelDef { Prefab = "sb_barrel_surtlingcore",  DisplayName = "Surtling Core Barrel",   Item = "SurtlingCore",  ItemAmount = 10 },
+            new BarrelDef { Prefab = "sb_barrel_crystal",       DisplayName = "Crystal Barrel",         Item = "Crystal",       ItemAmount = 10 },
+            new BarrelDef { Prefab = "sb_barrel_flint",         DisplayName = "Flint Barrel",           Item = "Flint",         ItemAmount = 10 },
+            new BarrelDef { Prefab = "sb_barrel_feathers",      DisplayName = "Feathers Barrel",        Item = "Feathers",      ItemAmount = 10 },
+            // Wall-mounted Potion Shelf built from OdinsFoodBarrels' Spice Shelf.
+            new BarrelDef { Prefab = PotionShelf.Prefab, DisplayName = PotionShelf.DisplayName, Item = "", ItemAmount = 0, IsPotionShelf = true, DefaultCosts = PotionShelf.DefaultCraftingCosts },
+        };
+
+        private readonly HashSet<string> _registeredPrefabs = new HashSet<string>(StringComparer.Ordinal);
+        private Harmony _harmony;
+
+        private void Awake()
+        {
+            Instance = this;
+            Log = Logger;
+            MigrateOldConfigName();
+            BindConfig();
+            _harmony = new Harmony(PluginGuid);
+            _harmony.PatchAll(typeof(Plugin).Assembly);
+            // Register on main menu (Fejd) so Jotunn's RegisterCustomData adds pieces to the Hammer when entering a world.
+            ItemManager.OnItemsRegisteredFejd += OnItemsRegisteredFejd;
+            // Fallback for any mod items that only appear in ObjectDB inside the game scene.
+            ItemManager.OnItemsRegistered += OnItemsRegisteredMain;
+            Log.LogInfo($"{PluginName} {PluginVersion} loaded");
+        }
+
+        /// <summary>
+        /// Config layout mirrors OdinsFoodBarrels 1.4.2 (PieceManager + ContainerSizeMan):
+        ///  - one section per barrel named by its display name, with Build Table Category, Custom Build Category,
+        ///    Build Menu Tags, Tools, Crafting Costs (plus our Enabled and Allowed Items);
+        ///  - a [Container Sizes] section with "&lt;Barrel&gt; - Columns" (1-8) and "&lt;Barrel&gt; - Rows" (1-20) per barrel.
+        /// Plain BepInEx Config.Bind, no ServerSync (solo profile).
+        /// </summary>
+        private void BindConfig()
+        {
+            ShowVisualItems = Config.Bind("General", "Show Items On Top", true,
+                new ConfigDescription("Show a mound of the stored item in the open top of each barrel."));
+            VisualScale = Config.Bind("General", "Visual Item Scale", 1f,
+                new ConfigDescription("Multiplier for the size of the items shown in the barrels.", new AcceptableValueRange<float>(0.2f, 3f)));
+            ShowVisualItems.SettingChanged += (_, __) => Safe(PotionShelfDisplay.RefreshAll, "Show Items On Top");
+            VisualScale.SettingChanged += (_, __) => Safe(PotionShelfDisplay.RefreshAll, "Visual Item Scale");
+
+            // Carry over the old global size settings (Container Width / Container Height) as the default
+            // for the new per-barrel sizes, so a size already chosen by the player is kept.
+            int? legacyCols = ReadLegacyInt("Container Width", 1, 8);
+            int? legacyRows = ReadLegacyInt("Container Height", 1, 20);
+            var savedKeys = ReadSavedKeys();
+
+            foreach (var def in Definitions)
+            {
+                var rt = new BarrelRuntime { Def = def };
+                string sec = def.DisplayName;
+                int order = 0;
+
+                rt.TableCategory = Config.Bind(sec, "Build Table Category", BuildTableCategory.Custom,
+                    new ConfigDescription($"Build Category where {sec} is available.", null,
+                        new ConfigurationManagerAttributes { Order = --order, Category = sec }));
+                rt.CustomCategoryAttributes = new ConfigurationManagerAttributes
+                {
+                    Order = --order,
+                    Browsable = rt.TableCategory.Value == BuildTableCategory.Custom,
+                    Category = sec
+                };
+                rt.CustomCategory = Config.Bind(sec, "Custom Build Category", Category,
+                    new ConfigDescription("", null, rt.CustomCategoryAttributes));
+                rt.MenuTags = Config.Bind(sec, "Build Menu Tags", Piece.UsageTagFlags.Storage,
+                    new ConfigDescription($"Tags {sec} is listed under in the build menu.", null,
+                        new ConfigurationManagerAttributes { Order = --order, Category = sec }));
+                rt.Tools = Config.Bind(sec, "Tools", "Hammer",
+                    new ConfigDescription($"Comma separated list of tools where {sec} is available.", null, rt.CustomCategoryAttributes));
+                rt.CraftingCosts = Config.Bind(sec, "Crafting Costs", def.DefaultCosts ?? DefaultCraftingCosts,
+                    new ConfigDescription($"Item costs to craft {sec}. Format: Item:Amount:Recover, comma separated.", null,
+                        new ConfigurationManagerAttributes { Order = --order, Category = sec }));
+
+                // SupplyBarrels extras, kept below the OdinsFoodBarrels-style entries.
+                rt.Enabled = Config.Bind(sec, "Enabled", true,
+                    new ConfigDescription($"Show the {sec} in the Hammer menu. Already placed barrels keep working when this is off.", null,
+                        new ConfigurationManagerAttributes { Order = --order, Category = sec }));
+                rt.AllowedItems = Config.Bind(sec, "Allowed Items", def.IsPotionShelf ? PotionShelf.AutoAllowed : def.Item,
+                    new ConfigDescription(def.IsPotionShelf
+                        ? $"{sec}: comma-separated item prefab names allowed. \"auto\" = all Mead* potions (not MeadBase* fermenter bases) plus BarleyWine; detected at load and written here so it can be edited."
+                        : $"Comma-separated item prefab names that may be stored in the {sec}.", null,
+                        new ConfigurationManagerAttributes { Order = --order, Category = sec }));
+
+                rt.AllowedItems.SettingChanged += (_, __) => Safe(() => RefreshAllowed(rt), "Allowed Items");
+                rt.Enabled.SettingChanged += (_, __) => Safe(() => ApplyEnabled(rt), "Enabled");
+                rt.TableCategory.SettingChanged += (_, __) => Safe(() => ApplyCategory(rt), "Build Table Category");
+                rt.CustomCategory.SettingChanged += (_, __) => Safe(() => ApplyCategory(rt), "Custom Build Category");
+                rt.MenuTags.SettingChanged += (_, __) => Safe(() => ApplyMenuTags(rt), "Build Menu Tags");
+                rt.Tools.SettingChanged += (_, __) => Safe(() => ApplyTools(rt), "Tools");
+                rt.CraftingCosts.SettingChanged += (_, __) => Safe(() => ApplyCraftingCosts(rt), "Crafting Costs");
+                if (def.IsPotionShelf) PotionShelf.RefreshAllowed(rt); else RefreshAllowed(rt);
+                BarrelsByPrefab[def.Prefab] = rt;
+            }
+
+            // [Container Sizes], barrels in alphabetical order like OdinsFoodBarrels orders its pieces by prefab name.
+            foreach (var def in Definitions.OrderBy(d => d.Prefab, StringComparer.Ordinal))
+            {
+                var rt = BarrelsByPrefab[def.Prefab];
+                string label = def.DisplayName;
+                rt.Columns = Config.Bind("Container Sizes", label + " - Columns", DefaultColumns,
+                    new ConfigDescription($"Number of columns (slots per row) in the {label} storage.", new AcceptableValueRange<int>(1, 8)));
+                rt.Rows = Config.Bind("Container Sizes", label + " - Rows", DefaultRows,
+                    new ConfigDescription($"Number of rows in the {label} storage.", new AcceptableValueRange<int>(1, 20)));
+                if (legacyCols.HasValue && !savedKeys.Contains("Container Sizes|" + label + " - Columns")) rt.Columns.Value = legacyCols.Value;
+                if (legacyRows.HasValue && !savedKeys.Contains("Container Sizes|" + label + " - Rows")) rt.Rows.Value = legacyRows.Value;
+                rt.Columns.SettingChanged += (_, __) => Safe(ContainerSize.UpdateLive, "Columns");
+                rt.Rows.SettingChanged += (_, __) => Safe(ContainerSize.UpdateLive, "Rows");
+            }
+        }
+
+        private static void Safe(Action action, string what)
+        {
+            try { action(); }
+            catch (Exception e) { Log?.LogError($"SupplyBarrels: applying config change '{what}' failed (ignored): {e}"); }
+        }
+
+        private static bool HasSettings(string path)
+        {
+            foreach (var raw in System.IO.File.ReadAllLines(path))
+            {
+                var line = raw.Trim();
+                if (line.Length == 0 || line.StartsWith("#") || line.StartsWith("[")) continue;
+                if (line.Contains("=")) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Reads an old [General] key straight from the cfg file (unbound keys are not exposed by BepInEx).</summary>
+        private int? ReadLegacyInt(string key, int min, int max)
+        {
+            try
+            {
+                string path = Config.ConfigFilePath;
+                if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) return null;
+                bool inGeneral = false;
+                foreach (var raw in System.IO.File.ReadAllLines(path))
+                {
+                    var line = raw.Trim();
+                    if (line.StartsWith("[")) { inGeneral = line == "[General]"; continue; }
+                    if (!inGeneral || line.StartsWith("#")) continue;
+                    int eq = line.IndexOf('=');
+                    if (eq <= 0 || line.Substring(0, eq).Trim() != key) continue;
+                    if (int.TryParse(line.Substring(eq + 1).Trim(), out int v)) return Mathf.Clamp(v, min, max);
+                }
+            }
+            catch (Exception e) { Log?.LogWarning($"SupplyBarrels: could not read old '{key}' setting: {e.Message}"); }
+            return null;
+        }
+
+        /// <summary>Set of "Section|Key" entries already present in the cfg file.</summary>
+        private HashSet<string> ReadSavedKeys()
+        {
+            var set = new HashSet<string>(StringComparer.Ordinal);
+            try
+            {
+                string path = Config.ConfigFilePath;
+                if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) return set;
+                string section = "";
+                foreach (var raw in System.IO.File.ReadAllLines(path))
+                {
+                    var line = raw.Trim();
+                    if (line.StartsWith("[") && line.EndsWith("]")) { section = line.Substring(1, line.Length - 2); continue; }
+                    if (line.StartsWith("#")) continue;
+                    int eq = line.IndexOf('=');
+                    if (eq > 0) set.Add(section + "|" + line.Substring(0, eq).Trim());
+                }
+            }
+            catch (Exception e) { Log?.LogWarning($"SupplyBarrels: could not read saved config keys: {e.Message}"); }
+            return set;
+        }
+
+        internal static int ColumnsOf(BarrelRuntime rt) => Mathf.Clamp(rt?.Columns?.Value ?? DefaultColumns, 1, 8);
+        internal static int RowsOf(BarrelRuntime rt) => Mathf.Clamp(rt?.Rows?.Value ?? DefaultRows, 1, 20);
+
+        internal static void RefreshAllowed(BarrelRuntime rt)
+        {
+            if (rt.Def.IsPotionShelf) { PotionShelf.RefreshAllowed(rt); return; }
+            var raw = rt.AllowedItems.Value ?? "";
+            if (raw == rt.AllowedRaw) return;
+            rt.AllowedRaw = raw;
+            rt.AllowedSet = new HashSet<string>(
+                raw.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()),
+                StringComparer.OrdinalIgnoreCase);
+        }
+
+        private static void ApplyEnabled(BarrelRuntime rt)
+        {
+            var prefab = PrefabManager.Instance.GetPrefab(rt.Def.Prefab);
+            var piece = prefab != null ? prefab.GetComponent<Piece>() : null;
+            if (piece != null) piece.m_enabled = rt.Enabled.Value;
+        }
+
+
+        // ---- OdinsFoodBarrels-style per-barrel piece settings, applied at registration and live on change ----
+
+        private static Piece PieceOf(BarrelRuntime rt)
+        {
+            var go = rt.PrefabObject ?? PrefabManager.Instance.GetPrefab(rt.Def.Prefab);
+            return go != null ? go.GetComponent<Piece>() : null;
+        }
+
+        internal static void ApplyPieceSettingsSafe(BarrelRuntime rt) => Safe(() => ApplyPieceSettings(rt), "piece settings");
+
+        private static void ApplyPieceSettings(BarrelRuntime rt)
+        {
+            ApplyCategory(rt);
+            ApplyMenuTags(rt);
+            ApplyCraftingCosts(rt);
+            ApplyTools(rt);
+            ApplyEnabled(rt);
+        }
+
+        private static void ApplyCategory(BarrelRuntime rt)
+        {
+            var piece = PieceOf(rt);
+            if (piece == null) return;
+            var cat = rt.TableCategory.Value;
+            if (cat == BuildTableCategory.Custom)
+            {
+                string name = string.IsNullOrWhiteSpace(rt.CustomCategory.Value) ? Category : rt.CustomCategory.Value.Trim();
+                piece.m_category = PieceManager.Instance.AddPieceCategory(name);
+            }
+            else
+            {
+                piece.m_category = (Piece.PieceCategory)(int)cat;
+            }
+            if (rt.CustomCategoryAttributes != null)
+                rt.CustomCategoryAttributes.Browsable = cat == BuildTableCategory.Custom;
+        }
+
+        private static void ApplyMenuTags(BarrelRuntime rt)
+        {
+            var piece = PieceOf(rt);
+            if (piece == null) return;
+            if (!rt.MenuTagsBound)
+            {
+                rt.DefaultMenuTags = piece.m_usage;
+                rt.MenuTagsBound = true;
+            }
+            // Leave the built-in tags alone while the setting is at its default.
+            piece.m_usage = rt.MenuTags.Value == (Piece.UsageTagFlags)rt.MenuTags.DefaultValue ? rt.DefaultMenuTags : rt.MenuTags.Value;
+        }
+
+        private static Piece.Requirement[] ParseCosts(string raw)
+        {
+            var list = new List<Piece.Requirement>();
+            if (ObjectDB.instance == null) return null;
+            foreach (var part in (raw ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var bits = part.Split(':');
+                string item = bits[0].Trim();
+                if (item.Length == 0) continue;
+                int amount = 1;
+                if (bits.Length > 1) int.TryParse(bits[1].Trim(), out amount);
+                bool recover = true;
+                if (bits.Length > 2 && bool.TryParse(bits[2].Trim(), out bool rec)) recover = rec;
+                var prefab = ObjectDB.instance.GetItemPrefab(item);
+                var drop = prefab != null ? prefab.GetComponent<ItemDrop>() : null;
+                if (drop == null)
+                {
+                    Log?.LogWarning($"SupplyBarrels: crafting cost item '{item}' not found; skipped.");
+                    continue;
+                }
+                list.Add(new Piece.Requirement { m_resItem = drop, m_amount = amount, m_recover = recover });
+            }
+            return list.ToArray();
+        }
+
+        private static void ApplyCraftingCosts(BarrelRuntime rt)
+        {
+            var piece = PieceOf(rt);
+            if (piece == null) return;
+            // ObjectDB may not be ready on the main menu; Jotunn resolves requirements later, so retry is not needed
+            // unless items exist. If ObjectDB isn't loaded, leave Jotunn's requirements (same defaults).
+            if (ObjectDB.instance == null || ObjectDB.instance.GetItemPrefab("Wood") == null) return;
+            var reqs = ParseCosts(rt.CraftingCosts.Value);
+            if (reqs == null) return;
+            piece.m_resources = reqs;
+            foreach (var other in Resources.FindObjectsOfTypeAll<Piece>())
+            {
+                if (other != null && other.m_name == piece.m_name) other.m_resources = reqs;
+            }
+        }
+
+        private static PieceTable TableOfTool(string tool)
+        {
+            if (ObjectDB.instance == null || string.IsNullOrWhiteSpace(tool)) return null;
+            var prefab = ObjectDB.instance.GetItemPrefab(tool.Trim());
+            var drop = prefab != null ? prefab.GetComponent<ItemDrop>() : null;
+            return drop != null ? drop.m_itemData?.m_shared?.m_buildPieces : null;
+        }
+
+        private static string[] ParseTools(string raw)
+        {
+            var t = (raw ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).Where(s => s.Length > 0).ToArray();
+            return t.Length > 0 ? t : new[] { "Hammer" };
+        }
+
+        private static void ApplyTools(BarrelRuntime rt)
+        {
+            var go = rt.PrefabObject ?? PrefabManager.Instance.GetPrefab(rt.Def.Prefab);
+            if (go == null) return;
+            var newTools = ParseTools(rt.Tools.Value);
+            if (!rt.ToolsInitialized)
+            {
+                rt.ToolsInitialized = true;
+                var current = new List<string>();
+                if (ObjectDB.instance != null)
+                {
+                    foreach (var item in ObjectDB.instance.m_items)
+                    {
+                        var d = item != null ? item.GetComponent<ItemDrop>() : null;
+                        var t = d?.m_itemData?.m_shared?.m_buildPieces;
+                        if (t != null && t.m_pieces.Contains(go) && !current.Contains(item.name)) current.Add(item.name);
+                    }
+                }
+                if (current.Count > 0) rt.ActiveTools = current.ToArray();
+                if (newTools.SequenceEqual(new[] { "Hammer" })) { rt.ActiveTools = rt.ActiveTools ?? newTools; return; }
+            }
+            var oldTools = rt.ActiveTools ?? new[] { "Hammer" };
+            bool resolvedAny = false;
+            foreach (var t in oldTools)
+            {
+                var table = TableOfTool(t);
+                if (table == null) continue;
+                resolvedAny = true;
+                table.m_pieces.Remove(go);
+            }
+            foreach (var t in newTools)
+            {
+                var table = TableOfTool(t);
+                if (table == null) continue;
+                resolvedAny = true;
+                if (!table.m_pieces.Contains(go)) table.m_pieces.Add(go);
+            }
+            // If no tool table could be resolved yet (early load), keep Jotunn's Hammer registration.
+            if (resolvedAny || oldTools.SequenceEqual(newTools)) rt.ActiveTools = newTools;
+        }
+
+        private void OnItemsRegisteredFejd()
+        {
+            try
+            {
+                RegisterBarrels(inMainScene: false);
+            }
+            catch (Exception e)
+            {
+                Log.LogError($"SupplyBarrels failed to register barrels on Fejd: {e}");
+            }
+        }
+
+        private void OnItemsRegisteredMain()
+        {
+            try
+            {
+                RegisterBarrels(inMainScene: true);
+            }
+            catch (Exception e)
+            {
+                Log.LogError($"SupplyBarrels failed to register barrels in main: {e}");
+            }
+        }
+
+        private void RegisterBarrels(bool inMainScene)
+        {
+            try { PotionShelf.PopulateAllowed(); } catch (Exception e) { Log.LogWarning($"Potion Shelf allowed-items detection failed: {e.Message}"); }
+            if (_registeredPrefabs.Count >= Definitions.Count) return;
+            RegisterPotionShelf(inMainScene);
+
+            // Prefer OdinsFoodBarrels' Carrot Barrel so we get its open-top barrel model, size and collider.
+            string baseName = OdinCarrotBarrel;
+            GameObject basePrefab = FindOdinCarrotBarrel();
+            if (basePrefab != null && basePrefab.GetComponent<Container>() == null) basePrefab = null;
+            if (basePrefab == null)
+            {
+                baseName = "piece_chest_barrel";
+                basePrefab = PrefabManager.Instance.GetPrefab(baseName);
+            }
+            if (basePrefab == null)
+            {
+                baseName = "piece_chest_wood";
+                basePrefab = PrefabManager.Instance.GetPrefab(baseName);
+            }
+            if (basePrefab == null)
+            {
+                if (inMainScene) Log.LogError("None of OH_Carrots, piece_chest_barrel or piece_chest_wood found; no barrels registered.");
+                return;
+            }
+
+            int made = 0;
+            foreach (var def in Definitions)
+            {
+                if (def.IsPotionShelf) continue;
+                if (_registeredPrefabs.Contains(def.Prefab)) continue;
+                var rt = BarrelsByPrefab[def.Prefab];
+                GameObject itemPrefab = FindItemPrefab(def.Item);
+                if (itemPrefab == null || itemPrefab.GetComponent<ItemDrop>() == null)
+                {
+                    if (inMainScene)
+                    {
+                        Log.LogWarning($"Skipping {def.DisplayName}: item prefab '{def.Item}' not found" +
+                                       (def.FromValharvest ? " (is Valharvest installed?)" : "") + ".");
+                    }
+                    continue;
+                }
+
+                try
+                {
+                    if (BuildBarrel(def, rt, baseName, itemPrefab, inMainScene))
+                    {
+                        _registeredPrefabs.Add(def.Prefab);
+                        made++;
+                    }
+                }
+                catch (Exception e)
+                {
+                    Log.LogError($"Failed to create {def.DisplayName}: {e}");
+                }
+            }
+            if (made > 0)
+            {
+                Log.LogInfo($"SupplyBarrels registered {made} barrels (total {_registeredPrefabs.Count}/{Definitions.Count}, base: {baseName}, main={inMainScene}).");
+            }
+        }
+
+        private void RegisterPotionShelf(bool inMainScene)
+        {
+            if (_registeredPrefabs.Contains(PotionShelf.Prefab)) return;
+            try
+            {
+                if (PotionShelf.Register(BarrelsByPrefab[PotionShelf.Prefab], inMainScene))
+                    _registeredPrefabs.Add(PotionShelf.Prefab);
+            }
+            catch (Exception e) { Log.LogError($"Failed to create Potion Shelf: {e}"); }
+        }
+
+        /// <summary>
+        /// The plugin GUID changed to com.daeth.supplybarrels, which renames the cfg file. If the new cfg does not
+        /// exist yet, copy the newest older *supplybarrels.cfg so saved settings (e.g. container sizes) carry over.
+        /// </summary>
+        private void MigrateOldConfigName()
+        {
+            try
+            {
+                string path = Config.ConfigFilePath;
+                if (string.IsNullOrEmpty(path)) return;
+                if (System.IO.File.Exists(path) && HasSettings(path)) return;
+                string dir = System.IO.Path.GetDirectoryName(path);
+                if (string.IsNullOrEmpty(dir) || !System.IO.Directory.Exists(dir)) return;
+                string best = null;
+                foreach (var f in System.IO.Directory.GetFiles(dir, "*" + PluginName.ToLowerInvariant() + ".cfg"))
+                {
+                    if (string.Equals(f, path, StringComparison.Ordinal)) continue;
+                    if (best == null || System.IO.File.GetLastWriteTimeUtc(f) > System.IO.File.GetLastWriteTimeUtc(best)) best = f;
+                }
+                if (best == null) return;
+                System.IO.File.Copy(best, path, true);
+                Config.Reload();
+                Log.LogInfo($"SupplyBarrels: copied settings from {System.IO.Path.GetFileName(best)} to {System.IO.Path.GetFileName(path)}.");
+            }
+            catch (Exception e) { Log.LogWarning($"SupplyBarrels: config migration skipped: {e.Message}"); }
+        }
+
+        /// <summary>
+        /// OdinsFoodBarrels (PieceManager) loads OH_Carrots from its asset bundle in its Awake and only adds it to
+        /// ZNetScene when a world loads, so on the main menu Jotunn's GetPrefab may not see it. Fall back to a
+        /// search of all loaded GameObjects for the prefab asset (not a scene instance).
+        /// </summary>
+        private static GameObject FindOdinCarrotBarrel()
+        {
+            var go = PrefabManager.Instance.GetPrefab(OdinCarrotBarrel);
+            if (go != null) return go;
+            try
+            {
+                foreach (var candidate in Resources.FindObjectsOfTypeAll<GameObject>())
+                {
+                    if (candidate == null || candidate.name != OdinCarrotBarrel) continue;
+                    if (candidate.scene.IsValid()) continue;
+                    if (candidate.GetComponent<Container>() == null || candidate.GetComponent<Piece>() == null) continue;
+                    return candidate;
+                }
+            }
+            catch (Exception e)
+            {
+                Log.LogWarning($"SupplyBarrels: search for {OdinCarrotBarrel} failed: {e.Message}");
+            }
+            return null;
+        }
+
+        private static GameObject FindItemPrefab(string name)
+        {
+            if (ObjectDB.instance != null)
+            {
+                var go = ObjectDB.instance.GetItemPrefab(name);
+                if (go != null) return go;
+            }
+            return PrefabManager.Instance.GetPrefab(name);
+        }
+
+        private bool BuildBarrel(BarrelDef def, BarrelRuntime rt, string baseName, GameObject itemPrefab, bool inMainScene)
+        {
+            GameObject clone = PrefabManager.Instance.CreateClonedPrefab(def.Prefab, baseName);
+            if (clone == null) return false;
+
+            var container = clone.GetComponent<Container>();
+            if (container == null)
+            {
+                Log.LogError($"{baseName} has no Container component; cannot build {def.DisplayName}.");
+                return false;
+            }
+            container.m_width = ColumnsOf(rt);
+            container.m_height = RowsOf(rt);
+            container.m_name = def.DisplayName;
+
+            var itemDrop = itemPrefab.GetComponent<ItemDrop>();
+            Sprite icon = null;
+            var icons = itemDrop.m_itemData?.m_shared?.m_icons;
+            if (icons != null && icons.Length > 0) icon = icons[0];
+
+            var piece = clone.GetComponent<Piece>();
+            if (piece != null)
+            {
+                // Clear any station inherited from the base; the Workbench is set through PieceConfig below.
+                piece.m_craftingStation = null;
+                piece.m_name = def.DisplayName;
+                piece.m_description = $"Storage barrel for {itemDrop.m_itemData?.m_shared?.m_name ?? def.Item}.";
+                if (icon != null) piece.m_icon = icon;
+                piece.m_enabled = rt.Enabled.Value;
+            }
+
+            bool openTop = baseName == OdinCarrotBarrel;
+            if (openTop)
+            {
+                try
+                {
+                    int removed = Visuals.RemoveCarrots(clone);
+                    if (removed == 0) Log.LogWarning($"No carrot objects found on the {OdinCarrotBarrel} clone for {def.DisplayName}.");
+                }
+                catch (Exception e) { Log.LogWarning($"Could not remove carrots from {def.DisplayName}: {e.Message}"); }
+            }
+
+            if (ShowVisualItems.Value)
+            {
+                try { Visuals.AddItemPile(clone, itemPrefab, VisualScale.Value, openTop); }
+                catch (Exception e) { Log.LogWarning($"Could not add top visuals to {def.DisplayName}: {e.Message}"); }
+            }
+
+            var cfg = new PieceConfig
+            {
+                Name = def.DisplayName,
+                Description = piece != null ? piece.m_description : "",
+                PieceTable = PieceTables.Hammer,
+                Category = Category,
+                Icon = icon,
+                Enabled = rt.Enabled.Value,
+            };
+            // Every barrel costs 15 Bronze Nails + 6 Fine Wood (set Dec 23, 2026), fully refunded on removal.
+            cfg.CraftingStation = CraftingStations.Workbench; // piece_workbench
+            cfg.AddRequirement("BronzeNails", 15, true);
+            cfg.AddRequirement("FineWood", 6, true);
+
+            var customPiece = new CustomPiece(clone, false, cfg);
+            bool ok = PieceManager.Instance.AddPiece(customPiece);
+            if (!ok)
+            {
+                Log.LogError($"Jotunn refused to add piece {def.Prefab}.");
+                return false;
+            }
+            rt.PrefabObject = clone;
+            Safe(() => ApplyPieceSettings(rt), "piece settings");
+
+            if (inMainScene)
+            {
+                try
+                {
+                    PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Category);
+                }
+                catch (Exception e)
+                {
+                    Log.LogWarning($"Late PieceTable registration note for {def.Prefab}: {e.Message}");
+                }
+            }
+            return true;
+        }
+    }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "SupplyBarrels",
+  "version_number": "0.0.1",
+  "website_url": "",
+  "description": "Adds 20 openable storage barrels for Valharvest produce and vanilla substances (resin, greydwarf eyes, coal, tar and more), each restricted to its own item, plus a wall-mounted Potion Shelf that shows the potions stored in it.",
+  "dependencies": [
+    "denikson-BepInExPack_Valheim-5.4.2360",
+    "ValheimModding-Jotunn-2.30.3"
+  ]
+}

@@ -1,0 +1,19 @@
+# Build output
+bin/
+obj/
+release/
+
+# IDE
+.vs/
+*.user
+*.suo
+
+# Local SDK / packages
+.dotnet/
+packages/
+
+# Build artifacts and backups
+*.dll
+*.pdb
+*.zip
+*.bak
