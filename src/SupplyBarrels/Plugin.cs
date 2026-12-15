@@ -73,7 +73,7 @@ namespace SupplyBarrels
     {
         public const string PluginGuid = "com.daeth.supplybarrels";
         public const string PluginName = "SupplyBarrels";
-        public const string PluginVersion = "0.0.2";
+        public const string PluginVersion = "0.0.3";
         public const string Category = "Supply Barrels";
         internal const string OdinFoodBarrelsGuid = "gravebear.odinsfoodbarrels";
         internal const string OdinCarrotBarrel = "OH_Carrots";
@@ -115,6 +115,8 @@ namespace SupplyBarrels
             new BarrelDef { Prefab = "sb_barrel_crystal",       DisplayName = "Crystal Barrel",         Item = "Crystal",       ItemAmount = 10 },
             new BarrelDef { Prefab = "sb_barrel_flint",         DisplayName = "Flint Barrel",           Item = "Flint",         ItemAmount = 10 },
             new BarrelDef { Prefab = "sb_barrel_feathers",      DisplayName = "Feathers Barrel",        Item = "Feathers",      ItemAmount = 10 },
+            new BarrelDef { Prefab = "sb_barrel_bronzenails",   DisplayName = "Bronze Nails Barrel",    Item = "BronzeNails",   ItemAmount = 10 },
+            new BarrelDef { Prefab = "sb_barrel_ironnails",     DisplayName = "Iron Nails Barrel",      Item = "IronNails",     ItemAmount = 10 },
             // Wall-mounted Potion Shelf built from OdinsFoodBarrels' Spice Shelf.
             new BarrelDef { Prefab = PotionShelf.Prefab, DisplayName = PotionShelf.DisplayName, Item = "", ItemAmount = 0, IsPotionShelf = true, DefaultCosts = PotionShelf.DefaultCraftingCosts },
         };
@@ -668,8 +670,22 @@ namespace SupplyBarrels
 
             if (ShowVisualItems.Value)
             {
-                try { Visuals.AddItemPile(clone, itemPrefab, VisualScale.Value, openTop); }
+                try
+                {
+                    if (string.Equals(def.Item, "rice", StringComparison.OrdinalIgnoreCase))
+                        Visuals.AddRiceFill(clone, itemPrefab, VisualScale.Value, openTop);
+                    else
+                        Visuals.AddItemPile(clone, itemPrefab, VisualScale.Value, openTop, def.Item);
+                }
                 catch (Exception e) { Log.LogWarning($"Could not add top visuals to {def.DisplayName}: {e.Message}"); }
+            }
+
+            // Build-menu icon: a snapshot of the filled barrel, like OdinsFoodBarrels' barrel icons.
+            Sprite barrelIcon = BarrelIcons.Render(clone, def.DisplayName);
+            if (barrelIcon != null)
+            {
+                icon = barrelIcon;
+                if (piece != null) piece.m_icon = barrelIcon;
             }
 
             var cfg = new PieceConfig

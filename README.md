@@ -1,6 +1,6 @@
 # SupplyBarrels
 
-Adds 21 storage barrels and a wall-mounted Potion Shelf (12 slots, 6x2, same as OdinsFoodBarrels' Carrot Barrel), plus 12 vanilla-style 50-item hide, fur and leather stacks, to the Hammer, under the **Supply Barrels** tab. Each uses the open-top Carrot Barrel model from OdinsFoodBarrels with a fill of its item in the open top (about 15 small copies in two layers, like OdinsFoodBarrels' onion and turnip barrels), costs 15 Bronze Nails and 6 Fine Wood, is built at a Workbench, is fully refunded when removed, and only accepts its own item. If OdinsFoodBarrels is not loaded, the vanilla barrel is used instead.
+Adds 23 storage barrels and a wall-mounted Potion Shelf (12 slots, 6x2, same as OdinsFoodBarrels' Carrot Barrel), plus 12 vanilla-style 50-item hide, fur and leather stacks, to the Hammer, under the **Supply Barrels** tab. Each uses the open-top Carrot Barrel model from OdinsFoodBarrels with a fill of its item in the open top (about 15 small copies in two layers, like OdinsFoodBarrels' onion and turnip barrels), costs 15 Bronze Nails and 6 Fine Wood, is built at a Workbench, is fully refunded when removed, and only accepts its own item. If OdinsFoodBarrels is not loaded, the vanilla barrel is used instead.
 
 ## Barrels
 
@@ -27,6 +27,10 @@ Adds 21 storage barrels and a wall-mounted Potion Shelf (12 slots, 6x2, same as 
 | Crystal Barrel | `sb_barrel_crystal` | 15 Bronze Nails + 6 Fine Wood |
 | Flint Barrel | `sb_barrel_flint` | 15 Bronze Nails + 6 Fine Wood |
 | Feathers Barrel | `sb_barrel_feathers` | 15 Bronze Nails + 6 Fine Wood |
+| Bronze Nails Barrel | `sb_barrel_bronzenails` | 15 Bronze Nails + 6 Fine Wood |
+| Iron Nails Barrel | `sb_barrel_ironnails` | 15 Bronze Nails + 6 Fine Wood |
+
+The Rice Barrel shows plain white rice (a grain bed with scattered grains) instead of Valharvest's rice plant. The Bone Fragments, Bronze Nails and Iron Nails barrels split their pile-style drop models into single pieces and spread those over the top. Each barrel's build-menu icon is a rendered picture of the filled barrel, in the style of OdinsFoodBarrels' barrel icons (the item icon is used only if rendering fails).
 
 The eight produce barrels (including Rice) need Valharvest; if a produce item isn't loaded, that barrel is skipped. Ooze and Guck are left out because OdinsFoodBarrels already has barrels for them.
 
@@ -62,7 +66,7 @@ Vanilla-style material stacks, like the wood stack: they are not containers and 
 `BepInEx/config/com.daeth.supplybarrels.cfg`, laid out like OdinsFoodBarrels' config menu. Changes made in the in-game Configuration Manager apply right away.
 
 - `[General]`: `Show Items On Top` (true), `Visual Item Scale` (1).
-- `[Container Sizes]`: for each of the 21 barrels and the Potion Shelf, `<Barrel> - Columns` (6, range 1-8) and `<Barrel> - Rows` (2, range 1-20). For 4 rows of 6, set `<Barrel> - Rows = 4` for each barrel.
+- `[Container Sizes]`: for each of the 23 barrels and the Potion Shelf, `<Barrel> - Columns` (6, range 1-8) and `<Barrel> - Rows` (2, range 1-20). For 4 rows of 6, set `<Barrel> - Rows = 4` for each barrel.
 - One section per barrel, named by the barrel (for example `[Apple Barrel]`): `Build Table Category` (Custom), `Custom Build Category` (Supply Barrels), `Build Menu Tags` (Storage), `Tools` (Hammer), `Crafting Costs` (BronzeNails:15:True,FineWood:6:True), plus `Enabled` (true) and `Allowed Items` (that barrel's item; comma-separated prefab names, empty = anything).
 - `[Potion Shelf]`: the same entries. Its default `Crafting Costs` is `ElderBark:10:True`. Its `Allowed Items` starts as `auto` and is filled in at load with every `Mead*` potion (not `MeadBase*` fermenter bases) plus `BarleyWine`; edit that list freely, or set it back to `auto`.
 

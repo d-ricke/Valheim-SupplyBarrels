@@ -167,7 +167,7 @@ namespace SupplyBarrels
         /// like the blueberries, onions and turnips in OdinsFoodBarrels. openTop = false (fallback
         /// piece_chest_barrel / piece_chest_wood): the same fill sits on top of the closed lid.
         /// </summary>
-        public static void AddItemPile(GameObject barrel, GameObject itemPrefab, float scaleMul, bool openTop)
+        public static void AddItemPile(GameObject barrel, GameObject itemPrefab, float scaleMul, bool openTop, string itemName = null)
         {
             if (barrel.transform.Find(HolderName) != null) return;
 
@@ -217,7 +217,19 @@ namespace SupplyBarrels
                 return;
             }
             Bounds ib = TransformBounds(sampleWorld, holder.transform.worldToLocalMatrix);
+
+            // Pile drops (BoneFragments, BronzeNails, IronNails, and any other drop made of several loose
+            // pieces): split the pile into its separate pieces so single pieces can be spread over the rim.
+            var parts = new List<GameObject>();
+            string splitNote = "";
+            try { parts = SplitPile(sample, itemName, ib, out splitNote); }
+            catch (Exception e) { parts = new List<GameObject>(); splitNote = "split failed: " + e.Message; }
             UnityEngine.Object.DestroyImmediate(sample);
+            bool fromParts = parts.Count >= 2;
+            if (fromParts)
+            {
+                ib = MedianPartBounds(parts, holder.transform);
+            }
 
             Vector3 size = ib.size;
             int thin = SmallestAxis(size), lng = LargestAxis(size);
@@ -248,6 +260,16 @@ namespace SupplyBarrels
             }
             scale *= mul;
 
+            // A pile that could not be split: one copy of the pile, spread over the whole opening,
+            // instead of several shrunken piles pulled into the middle.
+            bool wholePile = !fromParts && IsPileItem(itemName);
+            if (wholePile)
+            {
+                float horiz = Mathf.Max(size.x, size.z);
+                scale = 0.92f * opening / Mathf.Max(horiz, 0.0001f) * mul;
+                shape = Shape.Flat;
+            }
+
             // Base rotations: long items lie with their long axis along X, flat items lie with their thin axis up.
             Quaternion align = Quaternion.identity;
             if (shape == Shape.Long && lng != 0) align = Quaternion.FromToRotation(Axis(lng), Vector3.right);
@@ -256,13 +278,24 @@ namespace SupplyBarrels
             var placed = new List<GameObject>();
             var bounds = new List<Bounds>();
             var layers = new List<int>();
-            for (int i = 0; i < layout.Length; i++)
+            int count = wholePile ? 1 : layout.Length;
+            for (int i = 0; i < count; i++)
             {
-                var vis = MakeVisual(itemPrefab, holder.transform);
+                GameObject vis;
+                if (fromParts) vis = ClonePart(parts[i % parts.Count], holder.transform);
+                else vis = MakeVisual(itemPrefab, holder.transform);
                 if (vis == null) continue;
-                var slot = layout[i];
+                var slot = wholePile ? new Slot(0f, 0f, 0, 0f, 0f) : layout[i];
+                float thisScale = scale;
+                if (fromParts)
+                {
+                    // Normalise each piece to the median piece size so odd fragments don't dominate.
+                    float mine = PartLargest(parts[i % parts.Count], holder.transform);
+                    float med = Mathf.Max(ib.size.x, Mathf.Max(ib.size.y, ib.size.z));
+                    if (mine > 0.0001f && med > 0.0001f) thisScale = scale * Mathf.Clamp(med / mine, 0.6f, 1.6f);
+                }
 
-                vis.transform.localScale = vis.transform.localScale * scale;
+                vis.transform.localScale = vis.transform.localScale * thisScale;
                 Quaternion pose = Quaternion.Euler(0f, slot.YawDeg, 0f) * align;
                 if (slot.TiltDeg != 0f)
                 {
@@ -336,7 +369,10 @@ namespace SupplyBarrels
                 placed[i].transform.localPosition += new Vector3(0f, dy, 0f);
             }
 
-            Plugin.Log.LogInfo($"SupplyBarrels: {barrel.name} fill: {shape}, {placed.Count} items, item size {size.x:0.###}x{size.y:0.###}x{size.z:0.###}, scale {scale:0.###}.");
+            string extra = fromParts ? $", split into {parts.Count} pieces ({splitNote})"
+                : (wholePile ? $", whole pile spread over the opening ({splitNote})" : (splitNote.Length > 0 ? $" ({splitNote})" : ""));
+            Plugin.Log.LogInfo($"SupplyBarrels: {barrel.name} fill: {shape}, {placed.Count} items, item size {size.x:0.###}x{size.y:0.###}x{size.z:0.###}, scale {scale:0.###}, opening {opening:0.###}{extra}.");
+            foreach (var p in parts) if (p != null) UnityEngine.Object.DestroyImmediate(p);
         }
 
         /// <summary>XZ shift that brings all bounds corners within 'limit' of the barrel centre (0,c.z / c.x).</summary>
@@ -456,20 +492,46 @@ namespace SupplyBarrels
         {
             bounds = new Bounds();
             bool any = false;
+            var lowerLod = LowerLodRenderers(go);
             foreach (var mf in go.GetComponentsInChildren<MeshFilter>(true))
             {
                 if (mf == null || mf.sharedMesh == null) continue;
                 var mr = mf.GetComponent<MeshRenderer>();
                 if (mr != null && !mr.enabled) continue;
+                if (mr != null && lowerLod.Contains(mr)) continue;
                 if (!ActiveUnder(mf.transform, go.transform)) continue;
                 Encapsulate(ref bounds, ref any, mf.sharedMesh.bounds, mf.transform.localToWorldMatrix);
             }
             foreach (var smr in go.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
                 if (smr == null || smr.sharedMesh == null || !smr.enabled) continue;
+                if (lowerLod.Contains(smr)) continue;
+                if (!ActiveUnder(smr.transform, go.transform)) continue;
                 Encapsulate(ref bounds, ref any, smr.sharedMesh.bounds, smr.transform.localToWorldMatrix);
             }
             return any;
+        }
+
+        /// <summary>Renderers that only belong to LOD1+ of an LODGroup (lower-detail copies), excluded from measuring.</summary>
+        private static HashSet<Renderer> LowerLodRenderers(GameObject go)
+        {
+            var lower = new HashSet<Renderer>();
+            try
+            {
+                foreach (var lg in go.GetComponentsInChildren<LODGroup>(true))
+                {
+                    if (lg == null) continue;
+                    var lods = lg.GetLODs();
+                    if (lods == null || lods.Length < 2) continue;
+                    var top = new HashSet<Renderer>();
+                    foreach (var r in lods[0].renderers) if (r != null) top.Add(r);
+                    for (int i = 1; i < lods.Length; i++)
+                        foreach (var r in lods[i].renderers)
+                            if (r != null && !top.Contains(r)) lower.Add(r);
+                }
+            }
+            catch (Exception) { }
+            return lower;
         }
 
         // Prefab assets are not in a scene, so activeInHierarchy is unreliable; walk activeSelf instead.
@@ -497,6 +559,468 @@ namespace SupplyBarrels
                 if (!any) { total = new Bounds(w, Vector3.zero); any = true; }
                 else total.Encapsulate(w);
             }
+        }
+    
+        // ---------------------------------------------------------------- pile splitting
+
+        private static readonly HashSet<string> PileItems = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "BoneFragments", "BronzeNails", "IronNails",
+        };
+
+        private static bool IsPileItem(string itemName) => itemName != null && PileItems.Contains(itemName);
+
+        private class Piece
+        {
+            public Mesh Mesh;
+            public Material[] Mats;
+            public Matrix4x4 ToSample;   // mesh space -> sample root space
+            public Bounds Bounds;        // in sample root space
+        }
+
+        private static Transform TemplateRoot;
+
+        private static Transform GetTemplateRoot()
+        {
+            if (TemplateRoot != null) return TemplateRoot;
+            var go = new GameObject("sb_piece_templates");
+            go.SetActive(false);
+            UnityEngine.Object.DontDestroyOnLoad(go);
+            TemplateRoot = go.transform;
+            return TemplateRoot;
+        }
+
+        /// <summary>
+        /// Splits a stripped item visual into its separate loose pieces. Pieces are separate mesh objects, or
+        /// disconnected islands of one mesh (vertices joined through triangles, seam duplicates welded by position).
+        /// Returns one inactive template per piece (pivot at the piece centre, in the sample's orientation), or an
+        /// empty list when the item is a single piece.
+        /// </summary>
+        private static List<GameObject> SplitPile(GameObject sample, string itemName, Bounds sampleBounds, out string note)
+        {
+            note = "";
+            var result = new List<GameObject>();
+            var pieces = new List<Piece>();
+            var toSample = sample.transform.worldToLocalMatrix;
+            var lowerLod = LowerLodRenderers(sample);
+            int meshCount = 0, unreadable = 0;
+
+            foreach (var mf in sample.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.sharedMesh == null) continue;
+                var mr = mf.GetComponent<MeshRenderer>();
+                if (mr == null || !mr.enabled || lowerLod.Contains(mr)) continue;
+                if (!ActiveUnder(mf.transform, sample.transform)) continue;
+                meshCount++;
+                var mesh = mf.sharedMesh;
+                Matrix4x4 m = toSample * mf.transform.localToWorldMatrix;
+                List<Mesh> islands = null;
+                if (mesh.isReadable)
+                {
+                    try { islands = SplitIslands(mesh); }
+                    catch (Exception e) { note = "island split error: " + e.Message; }
+                }
+                else unreadable++;
+                if (islands == null || islands.Count <= 1)
+                {
+                    pieces.Add(new Piece { Mesh = mesh, Mats = mr.sharedMaterials, ToSample = m, Bounds = XBounds(mesh.bounds, m) });
+                }
+                else
+                {
+                    foreach (var isl in islands)
+                        pieces.Add(new Piece { Mesh = isl, Mats = mr.sharedMaterials, ToSample = m, Bounds = XBounds(isl.bounds, m) });
+                }
+            }
+            foreach (var smr in sample.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (smr == null || smr.sharedMesh == null || !smr.enabled || lowerLod.Contains(smr)) continue;
+                meshCount++;
+                Matrix4x4 m = toSample * smr.transform.localToWorldMatrix;
+                pieces.Add(new Piece { Mesh = smr.sharedMesh, Mats = smr.sharedMaterials, ToSample = m, Bounds = XBounds(smr.sharedMesh.bounds, m) });
+            }
+
+            // Drop specks (tiny fragments under 8% of the largest piece).
+            float largest = 0f;
+            foreach (var p in pieces) largest = Mathf.Max(largest, MaxDim(p.Bounds.size));
+            pieces.RemoveAll(p => MaxDim(p.Bounds.size) < largest * 0.08f);
+
+            if (pieces.Count < 2)
+            {
+                note = $"{meshCount} mesh(es), {pieces.Count} piece(s)" + (unreadable > 0 ? $", {unreadable} not readable" : "");
+                return result;
+            }
+
+            // Only treat it as a pile when the pieces are small compared with the whole drop,
+            // unless it is one of the known pile items.
+            float whole = MaxDim(sampleBounds.size);
+            var sizes = new List<float>();
+            foreach (var p in pieces) sizes.Add(MaxDim(p.Bounds.size));
+            sizes.Sort();
+            float median = sizes[sizes.Count / 2];
+            if (!IsPileItem(itemName) && median > 0.6f * whole)
+            {
+                note = $"{pieces.Count} pieces but not a loose pile";
+                return result;
+            }
+
+            var root = GetTemplateRoot();
+            Quaternion sampleRot = sample.transform.rotation;
+            foreach (var p in pieces)
+            {
+                var t = new GameObject("sb_piece");
+                t.transform.SetParent(root, false);
+                var child = new GameObject("mesh");
+                child.transform.SetParent(t.transform, false);
+                // child local = sample space, then recentre on the piece bounds
+                Decompose(p.ToSample, out var lp, out var lr, out var ls);
+                child.transform.localPosition = lp - p.Bounds.center;
+                child.transform.localRotation = lr;
+                child.transform.localScale = ls;
+                child.AddComponent<MeshFilter>().sharedMesh = p.Mesh;
+                child.AddComponent<MeshRenderer>().sharedMaterials = p.Mats;
+                t.layer = sample.layer;
+                child.layer = sample.layer;
+                result.Add(t);
+            }
+            note = $"{meshCount} mesh(es), {pieces.Count} pieces, median piece {median:0.###} of whole {whole:0.###}";
+            return result;
+        }
+
+        private static float MaxDim(Vector3 v) => Mathf.Max(v.x, Mathf.Max(v.y, v.z));
+
+        private static Bounds XBounds(Bounds b, Matrix4x4 m)
+        {
+            var r = new Bounds();
+            bool any = false;
+            Encapsulate(ref r, ref any, b, m);
+            return r;
+        }
+
+        private static void Decompose(Matrix4x4 m, out Vector3 pos, out Quaternion rot, out Vector3 scale)
+        {
+            pos = m.GetColumn(3);
+            Vector3 cx = m.GetColumn(0), cy = m.GetColumn(1), cz = m.GetColumn(2);
+            scale = new Vector3(cx.magnitude, cy.magnitude, cz.magnitude);
+            if (Vector3.Dot(Vector3.Cross(cx, cy), cz) < 0f) scale.x = -scale.x;
+            if (cz.sqrMagnitude < 1e-12f) cz = Vector3.forward;
+            if (cy.sqrMagnitude < 1e-12f) cy = Vector3.up;
+            rot = Quaternion.LookRotation(cz, cy);
+        }
+
+        private static List<Mesh> SplitIslands(Mesh mesh)
+        {
+            var verts = mesh.vertices;
+            int n = verts.Length;
+            if (n == 0) return null;
+            var parent = new int[n];
+            for (int i = 0; i < n; i++) parent[i] = i;
+            int Find(int a) { while (parent[a] != a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; }
+            void Union(int a, int b) { a = Find(a); b = Find(b); if (a != b) parent[b] = a; }
+
+            // weld seam duplicates
+            var seen = new Dictionary<Vector3Int, int>();
+            for (int i = 0; i < n; i++)
+            {
+                var k = new Vector3Int(Mathf.RoundToInt(verts[i].x * 2000f), Mathf.RoundToInt(verts[i].y * 2000f), Mathf.RoundToInt(verts[i].z * 2000f));
+                if (seen.TryGetValue(k, out var j)) Union(i, j); else seen[k] = j = i;
+            }
+            var subs = new List<int[]>();
+            for (int s = 0; s < mesh.subMeshCount; s++)
+            {
+                if (mesh.GetTopology(s) != MeshTopology.Triangles) return null;
+                var tri = mesh.GetTriangles(s);
+                subs.Add(tri);
+                for (int i = 0; i + 2 < tri.Length; i += 3) { Union(tri[i], tri[i + 1]); Union(tri[i], tri[i + 2]); }
+            }
+            var groups = new Dictionary<int, List<int>>();
+            for (int s = 0; s < subs.Count; s++)
+            {
+                var tri = subs[s];
+                for (int i = 0; i + 2 < tri.Length; i += 3)
+                {
+                    int g = Find(tri[i]);
+                    if (!groups.TryGetValue(g, out var list)) { list = new List<int>(); groups[g] = list; }
+                    list.Add(s); list.Add(i);
+                }
+            }
+            if (groups.Count <= 1) return null;
+            if (groups.Count > 200) return null;
+
+            var normals = mesh.normals; var uv = mesh.uv; var cols = mesh.colors;
+            var result = new List<Mesh>();
+            foreach (var kv in groups)
+            {
+                var map = new Dictionary<int, int>();
+                var nv = new List<Vector3>(); var nn = new List<Vector3>(); var nu = new List<Vector2>(); var nc = new List<Color>();
+                var subTris = new List<int>[subs.Count];
+                for (int s = 0; s < subs.Count; s++) subTris[s] = new List<int>();
+                var list = kv.Value;
+                for (int e = 0; e < list.Count; e += 2)
+                {
+                    int s = list[e], i = list[e + 1];
+                    for (int c = 0; c < 3; c++)
+                    {
+                        int vi = subs[s][i + c];
+                        if (!map.TryGetValue(vi, out var ni))
+                        {
+                            ni = nv.Count; map[vi] = ni;
+                            nv.Add(verts[vi]);
+                            if (normals != null && normals.Length == n) nn.Add(normals[vi]);
+                            if (uv != null && uv.Length == n) nu.Add(uv[vi]);
+                            if (cols != null && cols.Length == n) nc.Add(cols[vi]);
+                        }
+                        subTris[s].Add(ni);
+                    }
+                }
+                var m = new Mesh { name = mesh.name + "_part" };
+                m.SetVertices(nv);
+                int used = 0;
+                for (int s = 0; s < subs.Count; s++) if (subTris[s].Count > 0) used++;
+                m.subMeshCount = subs.Count;
+                for (int s = 0; s < subs.Count; s++) m.SetTriangles(subTris[s], s);
+                if (nn.Count == nv.Count) m.SetNormals(nn); else m.RecalculateNormals();
+                if (nu.Count == nv.Count) m.SetUVs(0, nu);
+                if (nc.Count == nv.Count) m.SetColors(nc);
+                m.RecalculateBounds();
+                result.Add(m);
+            }
+            return result;
+        }
+
+        private static GameObject ClonePart(GameObject template, Transform parent)
+        {
+            var vis = UnityEngine.Object.Instantiate(template, parent, false);
+            if (vis == null) return null;
+            vis.name = "sb_item_visual";
+            SetLayerRecursive(vis.transform, parent.gameObject.layer);
+            vis.SetActive(true);
+            return vis;
+        }
+
+        private static float PartLargest(GameObject part, Transform holder)
+        {
+            if (!TryGetLocalBounds(part, holder.worldToLocalMatrix, out var b)) return 0f;
+            return MaxDim(b.size);
+        }
+
+        /// <summary>Bounds whose size is the per-axis median of the piece sizes (orientation of the sample).</summary>
+        private static Bounds MedianPartBounds(List<GameObject> parts, Transform holder)
+        {
+            var xs = new List<float>(); var ys = new List<float>(); var zs = new List<float>();
+            foreach (var p in parts)
+            {
+                if (p == null) continue;
+                // templates are inactive; measure their mesh children directly in template space
+                var b = new Bounds(); bool any = false;
+                foreach (var mf in p.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (mf == null || mf.sharedMesh == null) continue;
+                    Matrix4x4 m = p.transform.worldToLocalMatrix * mf.transform.localToWorldMatrix;
+                    Encapsulate(ref b, ref any, mf.sharedMesh.bounds, m);
+                }
+                if (!any) continue;
+                xs.Add(b.size.x); ys.Add(b.size.y); zs.Add(b.size.z);
+            }
+            if (xs.Count == 0) return new Bounds(Vector3.zero, Vector3.one * 0.1f);
+            xs.Sort(); ys.Sort(); zs.Sort();
+            int k = xs.Count / 2;
+            return new Bounds(Vector3.zero, new Vector3(xs[k], ys[k], zs[k]));
+        }
+
+        // ---------------------------------------------------------------- rice
+
+        private static Material _riceBedMat, _riceGrainMat;
+
+        /// <summary>
+        /// Rice Barrel fill: plain white rice instead of Valharvest's rice plant mesh. A warm-white grain bed
+        /// (flattened dome) fills the open top just under the rim, with small elongated white grains scattered on it.
+        /// The grain material is borrowed from the rice item when possible so the lighting matches the game.
+        /// </summary>
+        public static void AddRiceFill(GameObject barrel, GameObject ricePrefab, float scaleMul, bool openTop)
+        {
+            if (barrel.transform.Find(HolderName) != null) return;
+            if (!TryGetWorldBounds(barrel, out var worldBounds))
+            {
+                Plugin.Log.LogWarning("No renderers on barrel; skipping rice visuals.");
+                return;
+            }
+            var invRoot = barrel.transform.worldToLocalMatrix;
+            Bounds lb = TransformBounds(worldBounds, invRoot);
+            Vector3 center = lb.center;
+            float halfWidth = Mathf.Max(lb.extents.x, lb.extents.z);
+            float rimRadius = halfWidth * (openTop ? 0.71f : 0.80f);
+            float rimY = lb.max.y;
+            float mul = Mathf.Clamp(scaleMul, 0.2f, 3f);
+
+            var holder = new GameObject(HolderName);
+            holder.transform.SetParent(barrel.transform, false);
+            holder.layer = barrel.layer;
+
+            EnsureRiceMaterials(barrel, ricePrefab);
+
+            // Grain bed: a dome whose rim meets the barrel's inner wall just below the rim.
+            float bedR = rimRadius * 0.99f;
+            float domeH = 0.16f * rimRadius * 2f * Mathf.Min(mul, 1.5f);
+            float bedEdgeY = openTop ? rimY - 0.05f * rimRadius : rimY + 0.01f;
+            var bed = new GameObject("sb_rice_bed");
+            bed.transform.SetParent(holder.transform, false);
+            bed.layer = barrel.layer;
+            bed.AddComponent<MeshFilter>().sharedMesh = MakeDome(bedR, domeH, bedR * 1.2f);
+            bed.AddComponent<MeshRenderer>().sharedMaterial = _riceBedMat;
+            bed.transform.localPosition = new Vector3(center.x, bedEdgeY, center.z);
+
+            // Grains scattered on the dome, lying flat along the surface.
+            var rng = new System.Random(1234);
+            int grains = 70;
+            float grainLen = 0.075f * rimRadius * 2f * mul;
+            float grainWid = grainLen * 0.34f;
+            var grainMesh = MakeGrain(grainLen, grainWid);
+            int placed = 0;
+            for (int i = 0; i < grains; i++)
+            {
+                // even-ish coverage: sunflower spiral
+                float t = (i + 0.5f) / grains;
+                float rr = Mathf.Sqrt(t) * bedR * 0.93f;
+                float ang = i * 2.399963f + (float)rng.NextDouble() * 0.3f;
+                float x = Mathf.Cos(ang) * rr, z = Mathf.Sin(ang) * rr;
+                float q = Mathf.Clamp01((x * x + z * z) / (bedR * bedR));
+                float y = bedEdgeY + domeH * (1f - q) + grainWid * 0.25f;
+                var g = new GameObject("sb_rice_grain");
+                g.transform.SetParent(holder.transform, false);
+                g.layer = barrel.layer;
+                g.AddComponent<MeshFilter>().sharedMesh = grainMesh;
+                g.AddComponent<MeshRenderer>().sharedMaterial = _riceGrainMat;
+                g.transform.localPosition = new Vector3(center.x + x, y, center.z + z);
+                // tilt with the dome slope
+                Vector3 n = new Vector3(x / (bedR * bedR) * domeH, 1f, z / (bedR * bedR) * domeH).normalized;
+                float yaw = (float)rng.NextDouble() * 360f;
+                g.transform.localRotation = Quaternion.FromToRotation(Vector3.up, n) * Quaternion.Euler(0f, yaw, 0f);
+                float s = 0.85f + (float)rng.NextDouble() * 0.3f;
+                g.transform.localScale = new Vector3(s, s, s);
+                placed++;
+            }
+            Plugin.Log.LogInfo($"SupplyBarrels: {barrel.name} fill: white rice bed (radius {bedR:0.###}, dome {domeH:0.###}) with {placed} grains, grain length {grainLen:0.###}.");
+        }
+
+        private static void EnsureRiceMaterials(GameObject barrel, GameObject ricePrefab)
+        {
+            if (_riceBedMat != null && _riceGrainMat != null) return;
+            Material src = null;
+            // Prefer the rice item's own material (same shader family as other item drops).
+            try
+            {
+                if (ricePrefab != null)
+                    foreach (var r in ricePrefab.GetComponentsInChildren<Renderer>(true))
+                        if (r != null && (r is MeshRenderer || r is SkinnedMeshRenderer) && r.sharedMaterial != null) { src = r.sharedMaterial; break; }
+            }
+            catch (Exception) { }
+            if (src == null)
+            {
+                foreach (var r in barrel.GetComponentsInChildren<MeshRenderer>(true))
+                    if (r != null && r.sharedMaterial != null) { src = r.sharedMaterial; break; }
+            }
+            Material Make(Color c, string name)
+            {
+                Material m;
+                if (src != null) m = new Material(src);
+                else m = new Material(Shader.Find("Standard"));
+                m.name = name;
+                foreach (var prop in new[] { "_MainTex", "_DiffuseTex", "_BaseMap" })
+                    if (m.HasProperty(prop)) m.SetTexture(prop, Texture2D.whiteTexture);
+                if (m.HasProperty("_Color")) m.SetColor("_Color", c);
+                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+                if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Color.black);
+                if (m.HasProperty("_EmissiveColor")) m.SetColor("_EmissiveColor", Color.black);
+                m.DisableKeyword("_EMISSION");
+                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
+                if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.25f);
+                return m;
+            }
+            _riceBedMat = Make(new Color(0.90f, 0.88f, 0.80f, 1f), "sb_rice_bed");
+            _riceGrainMat = Make(new Color(0.97f, 0.96f, 0.92f, 1f), "sb_rice_grain");
+            Plugin.Log.LogInfo($"SupplyBarrels: rice materials based on {(src != null ? src.name + " / " + (src.shader != null ? src.shader.name : "?") : "Standard")}.");
+        }
+
+        /// <summary>Dome of radius r and height h, with a skirt going down by 'skirt' so the bed has no open edge.</summary>
+        private static Mesh MakeDome(float r, float h, float skirt)
+        {
+            int seg = 28, rings = 6;
+            var v = new List<Vector3>();
+            var tris = new List<int>();
+            v.Add(new Vector3(0f, h, 0f));
+            for (int k = 1; k <= rings; k++)
+            {
+                float t = (float)k / rings;
+                float rr = r * t;
+                float y = h * (1f - t * t);
+                for (int i = 0; i < seg; i++)
+                {
+                    float a = i * Mathf.PI * 2f / seg;
+                    v.Add(new Vector3(Mathf.Cos(a) * rr, y, Mathf.Sin(a) * rr));
+                }
+            }
+            for (int i = 0; i < seg; i++)
+            {
+                int a = 1 + i, b = 1 + (i + 1) % seg;
+                tris.Add(0); tris.Add(b); tris.Add(a);
+            }
+            for (int k = 1; k < rings; k++)
+            {
+                int r0 = 1 + (k - 1) * seg, r1 = 1 + k * seg;
+                for (int i = 0; i < seg; i++)
+                {
+                    int j = (i + 1) % seg;
+                    tris.Add(r0 + i); tris.Add(r0 + j); tris.Add(r1 + i);
+                    tris.Add(r0 + j); tris.Add(r1 + j); tris.Add(r1 + i);
+                }
+            }
+            // Unity front faces wind clockwise: reverse so the outside of the dome faces out.
+            for (int t = 0; t < tris.Count; t += 3) { int tmp = tris[t + 1]; tris[t + 1] = tris[t + 2]; tris[t + 2] = tmp; }
+
+            int edge = 1 + (rings - 1) * seg;
+            int skirtTriStart = tris.Count;
+            int skirtStart = v.Count;
+            for (int i = 0; i < seg; i++)
+            {
+                float a = i * Mathf.PI * 2f / seg;
+                v.Add(new Vector3(Mathf.Cos(a) * r, -skirt, Mathf.Sin(a) * r));
+            }
+            for (int i = 0; i < seg; i++)
+            {
+                int j = (i + 1) % seg;
+                tris.Add(edge + i); tris.Add(edge + j); tris.Add(skirtStart + i);
+                tris.Add(edge + j); tris.Add(skirtStart + j); tris.Add(skirtStart + i);
+            }
+            for (int t = skirtTriStart; t < tris.Count; t += 3) { int tmp = tris[t + 1]; tris[t + 1] = tris[t + 2]; tris[t + 2] = tmp; }
+            var m = new Mesh { name = "sb_rice_dome" };
+            m.SetVertices(v);
+            m.SetTriangles(tris, 0);
+            m.RecalculateNormals();
+            m.RecalculateBounds();
+            return m;
+        }
+
+        /// <summary>Small elongated grain: stretched octahedron along Z, flattened a bit.</summary>
+        private static Mesh MakeGrain(float len, float wid)
+        {
+            float hl = len * 0.5f, hw = wid * 0.5f, hh = wid * 0.38f;
+            var v = new Vector3[]
+            {
+                new Vector3(0f, 0f, hl), new Vector3(0f, 0f, -hl),
+                new Vector3(hw, 0f, 0f), new Vector3(-hw, 0f, 0f),
+                new Vector3(0f, hh, 0f), new Vector3(0f, -hh, 0f),
+            };
+            int[] t =
+            {
+                0,2,4, 0,4,3, 0,5,2, 0,3,5,
+                1,4,2, 1,3,4, 1,2,5, 1,5,3,
+            };
+            var m = new Mesh { name = "sb_rice_grain" };
+            m.vertices = v;
+            m.triangles = t;
+            m.RecalculateNormals();
+            m.RecalculateBounds();
+            return m;
         }
     }
 }
