@@ -1,6 +1,6 @@
 # SupplyBarrels
 
-Adds 20 storage barrels and a wall-mounted Potion Shelf (12 slots, 6x2, same as OdinsFoodBarrels' Carrot Barrel) to the Hammer, under the **Supply Barrels** tab. Each uses the open-top Carrot Barrel model from OdinsFoodBarrels with a fill of its item in the open top (about 15 small copies in two layers, like OdinsFoodBarrels' onion and turnip barrels), costs 15 Bronze Nails and 6 Fine Wood, is built at a Workbench, is fully refunded when removed, and only accepts its own item. If OdinsFoodBarrels is not loaded, the vanilla barrel is used instead.
+Adds 21 storage barrels and a wall-mounted Potion Shelf (12 slots, 6x2, same as OdinsFoodBarrels' Carrot Barrel), plus 12 vanilla-style 50-item hide, fur and leather stacks, to the Hammer, under the **Supply Barrels** tab. Each uses the open-top Carrot Barrel model from OdinsFoodBarrels with a fill of its item in the open top (about 15 small copies in two layers, like OdinsFoodBarrels' onion and turnip barrels), costs 15 Bronze Nails and 6 Fine Wood, is built at a Workbench, is fully refunded when removed, and only accepts its own item. If OdinsFoodBarrels is not loaded, the vanilla barrel is used instead.
 
 ## Barrels
 
@@ -13,6 +13,7 @@ Adds 20 storage barrels and a wall-mounted Potion Shelf (12 slots, 6x2, same as 
 | Pumpkin Barrel | `sb_barrel_pumpkin` | 15 Bronze Nails + 6 Fine Wood |
 | Garlic Barrel | `sb_barrel_garlic` | 15 Bronze Nails + 6 Fine Wood |
 | Pepper Barrel | `sb_barrel_pepper` | 15 Bronze Nails + 6 Fine Wood |
+| Rice Barrel | `sb_barrel_rice` | 15 Bronze Nails + 6 Fine Wood |
 | Resin Barrel | `sb_barrel_resin` | 15 Bronze Nails + 6 Fine Wood |
 | Greydwarf Eye Barrel | `sb_barrel_greydwarfeye` | 15 Bronze Nails + 6 Fine Wood |
 | Bone Fragments Barrel | `sb_barrel_bonefragments` | 15 Bronze Nails + 6 Fine Wood |
@@ -27,7 +28,7 @@ Adds 20 storage barrels and a wall-mounted Potion Shelf (12 slots, 6x2, same as 
 | Flint Barrel | `sb_barrel_flint` | 15 Bronze Nails + 6 Fine Wood |
 | Feathers Barrel | `sb_barrel_feathers` | 15 Bronze Nails + 6 Fine Wood |
 
-The seven produce barrels need Valharvest; if a produce item isn't loaded, that barrel is skipped. Ooze and Guck are left out because OdinsFoodBarrels already has barrels for them.
+The eight produce barrels (including Rice) need Valharvest; if a produce item isn't loaded, that barrel is skipped. Ooze and Guck are left out because OdinsFoodBarrels already has barrels for them.
 
 ## Potion Shelf
 
@@ -37,14 +38,35 @@ The seven produce barrels need Valharvest; if a produce item isn't loaded, that 
 
 A wall-mounted copy of OdinsFoodBarrels' Spice Shelf (`OH_Spice_Shelf`) with the spice jars and ingredients removed. It keeps the shelf's wall placement and shows up to 8 bottles on the bottom shelf board, one per stored stack in slot order, changing as items are added or removed (and staying visible while the shelf is open). Default storage is 6x2 (12 slots). If OdinsFoodBarrels' shelf is not loaded, a wooden chest is used instead.
 
+## Hide, Fur and Leather Stacks
+
+| Stack | Prefab | Build cost | Station |
+|---|---|---|---|
+| Leather Scraps Stack | `sb_stack_leatherscraps` | 50 Leather Scraps | none |
+| Deer Hide Stack | `sb_stack_deerhide` | 50 Deer Hide | none |
+| Troll Hide Stack | `sb_stack_trollhide` | 50 Troll Hide | none |
+| Bear Hide Stack | `sb_stack_bjornhide` | 50 Bear Hide | none |
+| Wolf Pelt Stack | `sb_stack_wolfpelt` | 50 Wolf Pelt | none |
+| Lox Pelt Stack | `sb_stack_loxpelt` | 50 Lox Pelt | none |
+| Scale Hide Stack | `sb_stack_scalehide` | 50 Scale Hide | none |
+| Asksvin Hide Stack | `sb_stack_askhide` | 50 Asksvin Hide | none |
+| Moose Hide Stack | `sb_stack_moosehide` | 50 Moose Hide | none |
+| Seal Pelt Stack | `sb_stack_sealhide` | 50 Seal Pelt | none |
+| Leather Straps Stack | `sb_stack_leatherstraps` | 50 Leather Straps | none |
+| Serpent Scale Stack | `sb_stack_serpentscale` | 50 Serpent Scale | none |
+
+Vanilla-style material stacks, like the wood stack: they are not containers and cannot be opened. Each costs 50 of its item, needs no crafting station, and gives all 50 back when removed. They appear in the Hammer under **Supply Barrels**. Each is shown as a layered pile of that item: 10 slightly turned layers of hides, pelts or straps, or a mound of 14 serpent scales. If an item is not found, that stack is skipped and a warning is logged.
+
 ## Config
 
 `BepInEx/config/com.daeth.supplybarrels.cfg`, laid out like OdinsFoodBarrels' config menu. Changes made in the in-game Configuration Manager apply right away.
 
 - `[General]`: `Show Items On Top` (true), `Visual Item Scale` (1).
-- `[Container Sizes]`: for each barrel and the Potion Shelf, `<Barrel> - Columns` (6, range 1-8) and `<Barrel> - Rows` (2, range 1-20). For 4 rows of 6, set `<Barrel> - Rows = 4` for each barrel.
+- `[Container Sizes]`: for each of the 21 barrels and the Potion Shelf, `<Barrel> - Columns` (6, range 1-8) and `<Barrel> - Rows` (2, range 1-20). For 4 rows of 6, set `<Barrel> - Rows = 4` for each barrel.
 - One section per barrel, named by the barrel (for example `[Apple Barrel]`): `Build Table Category` (Custom), `Custom Build Category` (Supply Barrels), `Build Menu Tags` (Storage), `Tools` (Hammer), `Crafting Costs` (BronzeNails:15:True,FineWood:6:True), plus `Enabled` (true) and `Allowed Items` (that barrel's item; comma-separated prefab names, empty = anything).
 - `[Potion Shelf]`: the same entries. Its default `Crafting Costs` is `ElderBark:10:True`. Its `Allowed Items` starts as `auto` and is filled in at load with every `Mead*` potion (not `MeadBase*` fermenter bases) plus `BarleyWine`; edit that list freely, or set it back to `auto`.
+
+- One section per stack (for example `[Deer Hide Stack]`): `Build Table Category` (Custom), `Custom Build Category` (Supply Barrels), `Build Menu Tags` (Misc), `Tools` (Hammer), `Crafting Costs` (for example `DeerHide:50:True`) and `Enabled` (true). Stacks have no `Allowed Items` or `[Container Sizes]` entries.
 
 If an older SupplyBarrels cfg exists and the new `com.daeth.supplybarrels.cfg` does not, the old settings are copied over on first load.
 

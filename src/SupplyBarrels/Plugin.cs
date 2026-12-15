@@ -21,6 +21,7 @@ namespace SupplyBarrels
         public int ItemAmount;
         public bool FromValharvest;
         public bool IsPotionShelf;
+        public bool IsMaterialStack;
         public string DefaultCosts;
     }
 
@@ -72,7 +73,7 @@ namespace SupplyBarrels
     {
         public const string PluginGuid = "com.daeth.supplybarrels";
         public const string PluginName = "SupplyBarrels";
-        public const string PluginVersion = "0.0.1";
+        public const string PluginVersion = "0.0.2";
         public const string Category = "Supply Barrels";
         internal const string OdinFoodBarrelsGuid = "gravebear.odinsfoodbarrels";
         internal const string OdinCarrotBarrel = "OH_Carrots";
@@ -99,6 +100,7 @@ namespace SupplyBarrels
             new BarrelDef { Prefab = "sb_barrel_pumpkin",  DisplayName = "Pumpkin Barrel",         Item = "pumpkin",       ItemAmount = 10,  FromValharvest = true },
             new BarrelDef { Prefab = "sb_barrel_garlic",   DisplayName = "Garlic Barrel",          Item = "garlic",        ItemAmount = 10, FromValharvest = true },
             new BarrelDef { Prefab = "sb_barrel_pepper",   DisplayName = "Pepper Barrel",          Item = "pepper",        ItemAmount = 10, FromValharvest = true },
+            new BarrelDef { Prefab = "sb_barrel_rice",     DisplayName = "Rice Barrel",            Item = "rice",          ItemAmount = 10, FromValharvest = true },
             // Vanilla substances and drops
             new BarrelDef { Prefab = "sb_barrel_resin",         DisplayName = "Resin Barrel",           Item = "Resin",         ItemAmount = 10 },
             new BarrelDef { Prefab = "sb_barrel_greydwarfeye",  DisplayName = "Greydwarf Eye Barrel",   Item = "GreydwarfEye",  ItemAmount = 10 },
@@ -118,6 +120,7 @@ namespace SupplyBarrels
         };
 
         private readonly HashSet<string> _registeredPrefabs = new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<string> _registeredStacks = new HashSet<string>(StringComparer.Ordinal);
         private Harmony _harmony;
 
         private void Awake()
@@ -157,7 +160,11 @@ namespace SupplyBarrels
             int? legacyRows = ReadLegacyInt("Container Height", 1, 20);
             var savedKeys = ReadSavedKeys();
 
-            foreach (var def in Definitions)
+            var allDefs = new List<BarrelDef>(Definitions);
+            foreach (var sd in MaterialStacks.Definitions)
+                allDefs.Add(new BarrelDef { Prefab = sd.Prefab, DisplayName = sd.DisplayName, Item = sd.Item, IsMaterialStack = true, DefaultCosts = MaterialStacks.DefaultCosts(sd.Item) });
+
+            foreach (var def in allDefs)
             {
                 var rt = new BarrelRuntime { Def = def };
                 string sec = def.DisplayName;
@@ -174,7 +181,7 @@ namespace SupplyBarrels
                 };
                 rt.CustomCategory = Config.Bind(sec, "Custom Build Category", Category,
                     new ConfigDescription("", null, rt.CustomCategoryAttributes));
-                rt.MenuTags = Config.Bind(sec, "Build Menu Tags", Piece.UsageTagFlags.Storage,
+                rt.MenuTags = Config.Bind(sec, "Build Menu Tags", def.IsMaterialStack ? Piece.UsageTagFlags.Misc : Piece.UsageTagFlags.Storage,
                     new ConfigDescription($"Tags {sec} is listed under in the build menu.", null,
                         new ConfigurationManagerAttributes { Order = --order, Category = sec }));
                 rt.Tools = Config.Bind(sec, "Tools", "Hammer",
@@ -185,21 +192,24 @@ namespace SupplyBarrels
 
                 // SupplyBarrels extras, kept below the OdinsFoodBarrels-style entries.
                 rt.Enabled = Config.Bind(sec, "Enabled", true,
-                    new ConfigDescription($"Show the {sec} in the Hammer menu. Already placed barrels keep working when this is off.", null,
+                    new ConfigDescription($"Show the {sec} in the Hammer menu. Already placed pieces keep working when this is off.", null,
                         new ConfigurationManagerAttributes { Order = --order, Category = sec }));
+                // Material stacks are not containers: no Allowed Items and no [Container Sizes] entry.
+                if (!def.IsMaterialStack)
                 rt.AllowedItems = Config.Bind(sec, "Allowed Items", def.IsPotionShelf ? PotionShelf.AutoAllowed : def.Item,
                     new ConfigDescription(def.IsPotionShelf
                         ? $"{sec}: comma-separated item prefab names allowed. \"auto\" = all Mead* potions (not MeadBase* fermenter bases) plus BarleyWine; detected at load and written here so it can be edited."
                         : $"Comma-separated item prefab names that may be stored in the {sec}.", null,
                         new ConfigurationManagerAttributes { Order = --order, Category = sec }));
 
-                rt.AllowedItems.SettingChanged += (_, __) => Safe(() => RefreshAllowed(rt), "Allowed Items");
+                if (rt.AllowedItems != null) rt.AllowedItems.SettingChanged += (_, __) => Safe(() => RefreshAllowed(rt), "Allowed Items");
                 rt.Enabled.SettingChanged += (_, __) => Safe(() => ApplyEnabled(rt), "Enabled");
                 rt.TableCategory.SettingChanged += (_, __) => Safe(() => ApplyCategory(rt), "Build Table Category");
                 rt.CustomCategory.SettingChanged += (_, __) => Safe(() => ApplyCategory(rt), "Custom Build Category");
                 rt.MenuTags.SettingChanged += (_, __) => Safe(() => ApplyMenuTags(rt), "Build Menu Tags");
                 rt.Tools.SettingChanged += (_, __) => Safe(() => ApplyTools(rt), "Tools");
                 rt.CraftingCosts.SettingChanged += (_, __) => Safe(() => ApplyCraftingCosts(rt), "Crafting Costs");
+                if (def.IsMaterialStack) { MaterialStacks.StacksByPrefab[def.Prefab] = rt; continue; }
                 if (def.IsPotionShelf) PotionShelf.RefreshAllowed(rt); else RefreshAllowed(rt);
                 BarrelsByPrefab[def.Prefab] = rt;
             }
@@ -286,6 +296,7 @@ namespace SupplyBarrels
 
         internal static void RefreshAllowed(BarrelRuntime rt)
         {
+            if (rt.Def.IsMaterialStack || rt.AllowedItems == null) return;
             if (rt.Def.IsPotionShelf) { PotionShelf.RefreshAllowed(rt); return; }
             var raw = rt.AllowedItems.Value ?? "";
             if (raw == rt.AllowedRaw) return;
@@ -367,6 +378,7 @@ namespace SupplyBarrels
                 bool recover = true;
                 if (bits.Length > 2 && bool.TryParse(bits[2].Trim(), out bool rec)) recover = rec;
                 var prefab = ObjectDB.instance.GetItemPrefab(item);
+                if (prefab == null) prefab = MaterialStacks.ResolveItem(item); // case-insensitive fallback
                 var drop = prefab != null ? prefab.GetComponent<ItemDrop>() : null;
                 if (drop == null)
                 {
@@ -476,6 +488,9 @@ namespace SupplyBarrels
         private void RegisterBarrels(bool inMainScene)
         {
             try { PotionShelf.PopulateAllowed(); } catch (Exception e) { Log.LogWarning($"Potion Shelf allowed-items detection failed: {e.Message}"); }
+            // Stacks register independently of the barrels (their own done-check).
+            try { MaterialStacks.RegisterAll(_registeredStacks, inMainScene); }
+            catch (Exception e) { Log.LogError($"SupplyBarrels failed to register material stacks: {e}"); }
             if (_registeredPrefabs.Count >= Definitions.Count) return;
             RegisterPotionShelf(inMainScene);
 
