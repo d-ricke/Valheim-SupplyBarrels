@@ -1,6 +1,6 @@
 # SupplyBarrels
 
-Adds 23 storage barrels and a wall-mounted Potion Shelf (12 slots, 6x2, same as OdinsFoodBarrels' Carrot Barrel), plus 12 vanilla-style 50-item hide, fur and leather stacks, to the Hammer, under the **Supply Barrels** tab. Each uses the open-top Carrot Barrel model from OdinsFoodBarrels with a fill of its item in the open top (about 15 small copies in two layers, like OdinsFoodBarrels' onion and turnip barrels), costs 15 Bronze Nails and 6 Fine Wood, is built at a Workbench, is fully refunded when removed, and only accepts its own item. If OdinsFoodBarrels is not loaded, the vanilla barrel is used instead.
+Adds 23 storage barrels and a wall-mounted Potion Shelf (12 slots, 6x2, same as OdinsFoodBarrels' Carrot Barrel), plus 12 vanilla-style 50-item hide, fur and leather stacks and 4 Banquet Tables that hold and display food, to the Hammer, under the **Supply Barrels** tab. Each uses the open-top Carrot Barrel model from OdinsFoodBarrels with a fill of its item in the open top (about 15 small copies in two layers, like OdinsFoodBarrels' onion and turnip barrels), costs 15 Bronze Nails and 6 Fine Wood, is built at a Workbench, is fully refunded when removed, and only accepts its own item. If OdinsFoodBarrels is not loaded, the vanilla barrel is used instead.
 
 ## Barrels
 
@@ -42,6 +42,19 @@ The eight produce barrels (including Rice) need Valharvest; if a produce item is
 
 A wall-mounted copy of OdinsFoodBarrels' Spice Shelf (`OH_Spice_Shelf`) with the spice jars and ingredients removed. It keeps the shelf's wall placement and shows up to 8 bottles on the bottom shelf board, one per stored stack in slot order, changing as items are added or removed (and staying visible while the shelf is open). Default storage is 6x2 (12 slots). If OdinsFoodBarrels' shelf is not loaded, a wooden chest is used instead.
 
+## Banquet Tables
+
+| Table | Prefab | Based on | Slots | Build cost | Station |
+|---|---|---|---|---|---|
+| Banquet Table | `sb_banquet_table` | Table | 4x2 (8) | 6 Fine Wood | Workbench |
+| Round Banquet Table | `sb_banquet_table_round` | Round table | 3x3 (9, one in the centre) | 10 Fine Wood + 2 Tar + 20 Iron Nails | Workbench |
+| Long Banquet Table | `sb_banquet_table_oak` | Long heavy table | 8x2 (16) | 20 Fine Wood + 2 Tar + 20 Iron Nails | Workbench |
+| Black Marble Banquet Table | `sb_banquet_table_blackmarble` | Black marble table | 6x2 (12) | 6 Black Marble + 3 Copper | Stonecutter |
+
+Each banquet table is a copy of the matching vanilla table that works as a container. The number of slots follows the size of the tabletop, and every stored stack is shown standing on the tabletop in the position of its inventory slot. The food updates as items are added or removed, and stays visible while the table is open. Items are scaled to fit their slot, and on the round table the layout is pulled in so corner slots stay on the round top. The build costs and stations match the vanilla tables, and removing a table refunds its materials in full. The tables appear in the Hammer under **Supply Barrels**, and each has a rendered build-menu icon.
+
+**Only food that players can eat** can be placed on a banquet table. An item counts if it is a Consumable with a health, stamina or eitr food value. Meads and potions, Bukeperries, raw ingredients, seeds and gear are refused, with the message "<item> cannot be placed on the <table>. Only food you can eat can be served." This works for vanilla food and for food added by cooking mods such as BoneAppetit and Valharvest. Items already saved on a table are never removed when it loads.
+
 ## Hide, Fur and Leather Stacks
 
 | Stack | Prefab | Build cost | Station |
@@ -65,10 +78,12 @@ Vanilla-style material stacks, like the wood stack: they are not containers and 
 
 `BepInEx/config/com.daeth.supplybarrels.cfg`, laid out like OdinsFoodBarrels' config menu. Changes made in the in-game Configuration Manager apply right away.
 
-- `[General]`: `Show Items On Top` (true), `Visual Item Scale` (1).
-- `[Container Sizes]`: for each of the 23 barrels and the Potion Shelf, `<Barrel> - Columns` (6, range 1-8) and `<Barrel> - Rows` (2, range 1-20). For 4 rows of 6, set `<Barrel> - Rows = 4` for each barrel.
+- `[General]`: `Show Items On Top` (true), `Visual Item Scale` (1). Both also apply to the food shown on the Banquet Tables.
+- `[Container Sizes]`: for each of the 23 barrels and the Potion Shelf, `<Barrel> - Columns` (6, range 1-8) and `<Barrel> - Rows` (2, range 1-20), and for each Banquet Table its own default size (4x2, 3x3, 8x2 or 6x2). For 4 rows of 6, set `<Barrel> - Rows = 4` for each barrel.
 - One section per barrel, named by the barrel (for example `[Apple Barrel]`): `Build Table Category` (Custom), `Custom Build Category` (Supply Barrels), `Build Menu Tags` (Storage), `Tools` (Hammer), `Crafting Costs` (BronzeNails:15:True,FineWood:6:True), plus `Enabled` (true) and `Allowed Items` (that barrel's item; comma-separated prefab names, empty = anything).
 - `[Potion Shelf]`: the same entries. Its default `Crafting Costs` is `ElderBark:10:True`. Its `Allowed Items` starts as `auto` and is filled in at load with every `Mead*` potion (not `MeadBase*` fermenter bases) plus `BarleyWine`; edit that list freely, or set it back to `auto`.
+
+- One section per Banquet Table (for example `[Round Banquet Table]`): the same entries as a barrel. Its `Allowed Items` is `auto` by default, which means any food a player can eat. A comma-separated list of item prefab names limits it to those foods, and non-food items on the list are still refused. Set it back to `auto` (or leave it empty, or use `*`) to allow any edible food again.
 
 - One section per stack (for example `[Deer Hide Stack]`): `Build Table Category` (Custom), `Custom Build Category` (Supply Barrels), `Build Menu Tags` (Misc), `Tools` (Hammer), `Crafting Costs` (for example `DeerHide:50:True`) and `Enabled` (true). Stacks have no `Allowed Items` or `[Container Sizes]` entries.
 

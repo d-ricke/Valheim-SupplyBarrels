@@ -209,6 +209,12 @@ namespace SupplyBarrels
                 if (_loadingDepth > 0 || inv == null || item == null) return true;
                 var rt = BarrelLookup.ForInventory(inv);
                 if (rt == null) return true;
+                if (rt.Def.IsBanquetTable)
+                {
+                    if (BanquetTables.Allowed(rt, item)) return true;
+                    if (notify) Notify(item, rt);
+                    return false;
+                }
                 Plugin.RefreshAllowed(rt);
                 if (rt.AllowedSet.Count == 0) return true;
                 var name = BarrelLookup.ItemPrefabName(item);
@@ -237,7 +243,10 @@ namespace SupplyBarrels
                 string itemName = item.m_shared?.m_name ?? "";
                 if (Localization.instance != null) itemName = Localization.instance.Localize(itemName);
                 // Valheim 1.0: MessageHud.ShowMessage(MessageType type, string text, int amount = 0, Sprite icon = null, bool showDespiteHiddenHUD = false, bool log = true)
-                hud.ShowMessage(MessageHud.MessageType.Center, $"{itemName} cannot be stored in the {rt.Def.DisplayName}");
+                string text = rt.Def.IsBanquetTable
+                    ? $"{itemName} cannot be placed on the {rt.Def.DisplayName}. Only food you can eat can be served."
+                    : $"{itemName} cannot be stored in the {rt.Def.DisplayName}";
+                hud.ShowMessage(MessageHud.MessageType.Center, text);
             }
             catch (Exception e)
             {

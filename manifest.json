@@ -1,8 +1,8 @@
 {
   "name": "SupplyBarrels",
-  "version_number": "0.0.3",
+  "version_number": "0.0.4",
   "website_url": "",
-  "description": "Adds 23 openable storage barrels for Valharvest produce (including rice) and vanilla substances (resin, greydwarf eyes, bone fragments, coal, tar, bronze and iron nails and more), each restricted to its own item, a wall-mounted Potion Shelf that shows the potions stored in it, and 12 vanilla-style 50-item stacks for hides, furs, leather and serpent scales.",
+  "description": "Adds 23 openable storage barrels for Valharvest produce (including rice) and vanilla substances (resin, greydwarf eyes, bone fragments, coal, tar, bronze and iron nails and more), each restricted to its own item, a wall-mounted Potion Shelf that shows the potions stored in it, and 12 vanilla-style 50-item stacks for hides, furs, leather and serpent scales, and 4 Banquet Tables (regular, round, long and black marble) with slots sized to the tabletop that show the food placed on them and only accept food players can eat.",
   "dependencies": [
     "denikson-BepInExPack_Valheim-5.4.2360",
     "ValheimModding-Jotunn-2.30.3"

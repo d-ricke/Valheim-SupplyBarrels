@@ -22,6 +22,9 @@ namespace SupplyBarrels
         public bool FromValharvest;
         public bool IsPotionShelf;
         public bool IsMaterialStack;
+        public bool IsBanquetTable;
+        public int DefaultColumns;
+        public int DefaultRows;
         public string DefaultCosts;
     }
 
@@ -73,7 +76,7 @@ namespace SupplyBarrels
     {
         public const string PluginGuid = "com.daeth.supplybarrels";
         public const string PluginName = "SupplyBarrels";
-        public const string PluginVersion = "0.0.3";
+        public const string PluginVersion = "0.0.4";
         public const string Category = "Supply Barrels";
         internal const string OdinFoodBarrelsGuid = "gravebear.odinsfoodbarrels";
         internal const string OdinCarrotBarrel = "OH_Carrots";
@@ -121,6 +124,14 @@ namespace SupplyBarrels
             new BarrelDef { Prefab = PotionShelf.Prefab, DisplayName = PotionShelf.DisplayName, Item = "", ItemAmount = 0, IsPotionShelf = true, DefaultCosts = PotionShelf.DefaultCraftingCosts },
         };
 
+        static Plugin()
+        {
+            // Banquet tables: vanilla tables turned into food-only containers; slot grids scale with tabletop area.
+            foreach (var bt in BanquetTables.Definitions)
+                Definitions.Add(new BarrelDef { Prefab = bt.Prefab, DisplayName = bt.DisplayName, Item = "", IsBanquetTable = true,
+                    DefaultCosts = bt.DefaultCosts, DefaultColumns = bt.Columns, DefaultRows = bt.Rows });
+        }
+
         private readonly HashSet<string> _registeredPrefabs = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> _registeredStacks = new HashSet<string>(StringComparer.Ordinal);
         private Harmony _harmony;
@@ -153,8 +164,8 @@ namespace SupplyBarrels
                 new ConfigDescription("Show a mound of the stored item in the open top of each barrel."));
             VisualScale = Config.Bind("General", "Visual Item Scale", 1f,
                 new ConfigDescription("Multiplier for the size of the items shown in the barrels.", new AcceptableValueRange<float>(0.2f, 3f)));
-            ShowVisualItems.SettingChanged += (_, __) => Safe(PotionShelfDisplay.RefreshAll, "Show Items On Top");
-            VisualScale.SettingChanged += (_, __) => Safe(PotionShelfDisplay.RefreshAll, "Visual Item Scale");
+            ShowVisualItems.SettingChanged += (_, __) => { Safe(PotionShelfDisplay.RefreshAll, "Show Items On Top"); Safe(BanquetTableVisuals.RefreshAll, "Show Items On Top"); };
+            VisualScale.SettingChanged += (_, __) => { Safe(PotionShelfDisplay.RefreshAll, "Visual Item Scale"); Safe(BanquetTableVisuals.RefreshAll, "Visual Item Scale"); };
 
             // Carry over the old global size settings (Container Width / Container Height) as the default
             // for the new per-barrel sizes, so a size already chosen by the player is kept.
@@ -198,8 +209,10 @@ namespace SupplyBarrels
                         new ConfigurationManagerAttributes { Order = --order, Category = sec }));
                 // Material stacks are not containers: no Allowed Items and no [Container Sizes] entry.
                 if (!def.IsMaterialStack)
-                rt.AllowedItems = Config.Bind(sec, "Allowed Items", def.IsPotionShelf ? PotionShelf.AutoAllowed : def.Item,
-                    new ConfigDescription(def.IsPotionShelf
+                rt.AllowedItems = Config.Bind(sec, "Allowed Items", def.IsPotionShelf || def.IsBanquetTable ? PotionShelf.AutoAllowed : def.Item,
+                    new ConfigDescription(def.IsBanquetTable
+                        ? $"{sec}: \"auto\" = any food a player can eat (Consumable with health, stamina or eitr food value). Or a comma-separated list of item prefab names; non-food items on the list are still refused."
+                        : def.IsPotionShelf
                         ? $"{sec}: comma-separated item prefab names allowed. \"auto\" = all Mead* potions (not MeadBase* fermenter bases) plus BarleyWine; detected at load and written here so it can be edited."
                         : $"Comma-separated item prefab names that may be stored in the {sec}.", null,
                         new ConfigurationManagerAttributes { Order = --order, Category = sec }));
@@ -212,7 +225,7 @@ namespace SupplyBarrels
                 rt.Tools.SettingChanged += (_, __) => Safe(() => ApplyTools(rt), "Tools");
                 rt.CraftingCosts.SettingChanged += (_, __) => Safe(() => ApplyCraftingCosts(rt), "Crafting Costs");
                 if (def.IsMaterialStack) { MaterialStacks.StacksByPrefab[def.Prefab] = rt; continue; }
-                if (def.IsPotionShelf) PotionShelf.RefreshAllowed(rt); else RefreshAllowed(rt);
+                if (def.IsPotionShelf) PotionShelf.RefreshAllowed(rt); else if (def.IsBanquetTable) BanquetTables.RefreshAllowed(rt); else RefreshAllowed(rt);
                 BarrelsByPrefab[def.Prefab] = rt;
             }
 
@@ -221,12 +234,12 @@ namespace SupplyBarrels
             {
                 var rt = BarrelsByPrefab[def.Prefab];
                 string label = def.DisplayName;
-                rt.Columns = Config.Bind("Container Sizes", label + " - Columns", DefaultColumns,
+                rt.Columns = Config.Bind("Container Sizes", label + " - Columns", def.IsBanquetTable ? def.DefaultColumns : DefaultColumns,
                     new ConfigDescription($"Number of columns (slots per row) in the {label} storage.", new AcceptableValueRange<int>(1, 8)));
-                rt.Rows = Config.Bind("Container Sizes", label + " - Rows", DefaultRows,
+                rt.Rows = Config.Bind("Container Sizes", label + " - Rows", def.IsBanquetTable ? def.DefaultRows : DefaultRows,
                     new ConfigDescription($"Number of rows in the {label} storage.", new AcceptableValueRange<int>(1, 20)));
-                if (legacyCols.HasValue && !savedKeys.Contains("Container Sizes|" + label + " - Columns")) rt.Columns.Value = legacyCols.Value;
-                if (legacyRows.HasValue && !savedKeys.Contains("Container Sizes|" + label + " - Rows")) rt.Rows.Value = legacyRows.Value;
+                if (!def.IsBanquetTable && legacyCols.HasValue && !savedKeys.Contains("Container Sizes|" + label + " - Columns")) rt.Columns.Value = legacyCols.Value;
+                if (!def.IsBanquetTable && legacyRows.HasValue && !savedKeys.Contains("Container Sizes|" + label + " - Rows")) rt.Rows.Value = legacyRows.Value;
                 rt.Columns.SettingChanged += (_, __) => Safe(ContainerSize.UpdateLive, "Columns");
                 rt.Rows.SettingChanged += (_, __) => Safe(ContainerSize.UpdateLive, "Rows");
             }
@@ -300,6 +313,7 @@ namespace SupplyBarrels
         {
             if (rt.Def.IsMaterialStack || rt.AllowedItems == null) return;
             if (rt.Def.IsPotionShelf) { PotionShelf.RefreshAllowed(rt); return; }
+            if (rt.Def.IsBanquetTable) { BanquetTables.RefreshAllowed(rt); return; }
             var raw = rt.AllowedItems.Value ?? "";
             if (raw == rt.AllowedRaw) return;
             rt.AllowedRaw = raw;
@@ -493,6 +507,7 @@ namespace SupplyBarrels
             // Stacks register independently of the barrels (their own done-check).
             try { MaterialStacks.RegisterAll(_registeredStacks, inMainScene); }
             catch (Exception e) { Log.LogError($"SupplyBarrels failed to register material stacks: {e}"); }
+            BanquetTables.RegisterAll(_registeredPrefabs, inMainScene);
             if (_registeredPrefabs.Count >= Definitions.Count) return;
             RegisterPotionShelf(inMainScene);
 
