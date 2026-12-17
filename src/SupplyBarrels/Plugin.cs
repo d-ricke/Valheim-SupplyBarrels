@@ -60,6 +60,8 @@ namespace SupplyBarrels
         public Piece.UsageTagFlags DefaultMenuTags;
         public bool MenuTagsBound;
         public GameObject PrefabObject;
+        public Piece.Requirement[] NormalResources;   // banquet tables: last normally applied build costs
+        public CraftingStation NormalStation;         // banquet tables: crafting station while not free
         public string[] ActiveTools = new[] { "Hammer" };
         public bool ToolsInitialized;
         public HashSet<string> AllowedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -76,7 +78,7 @@ namespace SupplyBarrels
     {
         public const string PluginGuid = "com.daeth.supplybarrels";
         public const string PluginName = "SupplyBarrels";
-        public const string PluginVersion = "0.0.4";
+        public const string PluginVersion = "0.0.5";
         public const string Category = "Supply Barrels";
         internal const string OdinFoodBarrelsGuid = "gravebear.odinsfoodbarrels";
         internal const string OdinCarrotBarrel = "OH_Carrots";
@@ -89,6 +91,7 @@ namespace SupplyBarrels
         internal const string DefaultCraftingCosts = "BronzeNails:15:True,FineWood:6:True";
         internal static ConfigEntry<bool> ShowVisualItems;
         internal static ConfigEntry<float> VisualScale;
+        internal static ConfigEntry<bool> FreeBanquetBuilds;
 
         internal static readonly Dictionary<string, BarrelRuntime> BarrelsByPrefab =
             new Dictionary<string, BarrelRuntime>(StringComparer.Ordinal);
@@ -126,7 +129,7 @@ namespace SupplyBarrels
 
         static Plugin()
         {
-            // Banquet tables: vanilla tables turned into food-only containers; slot grids scale with tabletop area.
+            // Banquet tables: vanilla tables turned into containers that accept any item; slot grids scale with tabletop area.
             foreach (var bt in BanquetTables.Definitions)
                 Definitions.Add(new BarrelDef { Prefab = bt.Prefab, DisplayName = bt.DisplayName, Item = "", IsBanquetTable = true,
                     DefaultCosts = bt.DefaultCosts, DefaultColumns = bt.Columns, DefaultRows = bt.Rows });
@@ -166,6 +169,9 @@ namespace SupplyBarrels
                 new ConfigDescription("Multiplier for the size of the items shown in the barrels.", new AcceptableValueRange<float>(0.2f, 3f)));
             ShowVisualItems.SettingChanged += (_, __) => { Safe(PotionShelfDisplay.RefreshAll, "Show Items On Top"); Safe(BanquetTableVisuals.RefreshAll, "Show Items On Top"); };
             VisualScale.SettingChanged += (_, __) => { Safe(PotionShelfDisplay.RefreshAll, "Visual Item Scale"); Safe(BanquetTableVisuals.RefreshAll, "Visual Item Scale"); };
+            FreeBanquetBuilds = Config.Bind("General", "Free Banquet Table Builds (Testing)", true,
+                new ConfigDescription("Testing only: when true, all four Banquet Tables are free to build and need no crafting station, so they are available in the Hammer from the start. Set to false to restore each table's normal Crafting Costs and crafting station (Workbench or Stonecutter)."));
+            FreeBanquetBuilds.SettingChanged += (_, __) => Safe(ApplyFreeBanquetBuilds, "Free Banquet Table Builds (Testing)");
 
             // Carry over the old global size settings (Container Width / Container Height) as the default
             // for the new per-barrel sizes, so a size already chosen by the player is kept.
@@ -211,7 +217,7 @@ namespace SupplyBarrels
                 if (!def.IsMaterialStack)
                 rt.AllowedItems = Config.Bind(sec, "Allowed Items", def.IsPotionShelf || def.IsBanquetTable ? PotionShelf.AutoAllowed : def.Item,
                     new ConfigDescription(def.IsBanquetTable
-                        ? $"{sec}: \"auto\" = any food a player can eat (Consumable with health, stamina or eitr food value). Or a comma-separated list of item prefab names; non-food items on the list are still refused."
+                        ? $"{sec}: \"auto\" = any item (food, meads, trophies, materials, anything). Or a comma-separated list of item prefab names to limit the table to those items."
                         : def.IsPotionShelf
                         ? $"{sec}: comma-separated item prefab names allowed. \"auto\" = all Mead* potions (not MeadBase* fermenter bases) plus BarleyWine; detected at load and written here so it can be edited."
                         : $"Comma-separated item prefab names that may be stored in the {sec}.", null,
@@ -243,6 +249,36 @@ namespace SupplyBarrels
                 rt.Columns.SettingChanged += (_, __) => Safe(ContainerSize.UpdateLive, "Columns");
                 rt.Rows.SettingChanged += (_, __) => Safe(ContainerSize.UpdateLive, "Rows");
             }
+
+            MigrateBanquetSizes();
+        }
+
+        /// <summary>
+        /// One-time move of banquet-table slot grids saved by the first banquet build (4x2, 3x3, 8x2, 6x2) to the denser
+        /// defaults (4x4, 6x4, 8x4, 6x4). Only a size that still equals the old default is changed; custom sizes are kept.
+        /// </summary>
+        private void MigrateBanquetSizes()
+        {
+            try
+            {
+                var done = Config.Bind("General", "Banquet Layout Version", 1,
+                    new ConfigDescription("Internal: tracks the one-time banquet table slot-grid update. Leave as is.", null,
+                        new ConfigurationManagerAttributes { Browsable = false }));
+                if (done.Value >= 2) return;
+                foreach (var def in Definitions.Where(d => d.IsBanquetTable))
+                {
+                    if (!BarrelsByPrefab.TryGetValue(def.Prefab, out var rt) || rt.Columns == null || rt.Rows == null) continue;
+                    if (!BanquetTables.PreviousDefaultSizes.TryGetValue(def.Prefab, out var old)) continue;
+                    if (rt.Columns.Value == old.x && rt.Rows.Value == old.y && (old.x != def.DefaultColumns || old.y != def.DefaultRows))
+                    {
+                        Log?.LogInfo($"{def.DisplayName}: slot grid {old.x}x{old.y} updated to {def.DefaultColumns}x{def.DefaultRows}.");
+                        rt.Columns.Value = def.DefaultColumns;
+                        rt.Rows.Value = def.DefaultRows;
+                    }
+                }
+                done.Value = 2;
+            }
+            catch (Exception e) { Log?.LogWarning($"SupplyBarrels: banquet size update skipped: {e.Message}"); }
         }
 
         private static void Safe(Action action, string what)
@@ -414,12 +450,30 @@ namespace SupplyBarrels
             // unless items exist. If ObjectDB isn't loaded, leave Jotunn's requirements (same defaults).
             if (ObjectDB.instance == null || ObjectDB.instance.GetItemPrefab("Wood") == null) return;
             var reqs = ParseCosts(rt.CraftingCosts.Value);
-            if (reqs == null) return;
-            piece.m_resources = reqs;
-            foreach (var other in Resources.FindObjectsOfTypeAll<Piece>())
+            if (reqs != null)
             {
-                if (other != null && other.m_name == piece.m_name) other.m_resources = reqs;
+                piece.m_resources = reqs;
+                foreach (var other in Resources.FindObjectsOfTypeAll<Piece>())
+                {
+                    if (other != null && other.m_name == piece.m_name) other.m_resources = reqs;
+                }
             }
+            // Testing toggle: free banquet tables override the costs just applied (no-op for other pieces).
+            if (rt.Def.IsBanquetTable) BanquetTables.ApplyBuildRequirements(rt, piece);
+        }
+
+        /// <summary>Re-applies costs/station to every banquet table after the free-build testing toggle changes.</summary>
+        private static void ApplyFreeBanquetBuilds()
+        {
+            foreach (var rt in BarrelsByPrefab.Values)
+            {
+                if (!rt.Def.IsBanquetTable) continue;
+                var r = rt;
+                Safe(() => ApplyCraftingCosts(r), "Crafting Costs");
+                var piece = PieceOf(r);
+                if (piece != null) BanquetTables.ApplyBuildRequirements(r, piece);
+            }
+            Log?.LogInfo($"Free Banquet Table Builds (Testing) = {FreeBanquetBuilds?.Value}");
         }
 
         private static PieceTable TableOfTool(string tool)

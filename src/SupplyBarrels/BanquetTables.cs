@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace SupplyBarrels
 {
-    /// <summary>One banquet table: a vanilla table prefab turned into a food-only container whose slots scale with its tabletop.</summary>
+    /// <summary>One banquet table: a vanilla table prefab turned into a container whose slots scale with its tabletop.</summary>
     internal sealed class BanquetTableDef
     {
         public string Prefab;
@@ -25,8 +25,9 @@ namespace SupplyBarrels
 
     /// <summary>
     /// Banquet Tables (sb_banquet_*): clones of vanilla tables (piece_table, piece_table_round, piece_table_oak,
-    /// piece_blackmarble_table) with a Container added. Slot grids scale with the tabletop surface area, only food
-    /// that players can eat may be stored, and every stored stack is shown standing on the tabletop in its slot.
+    /// piece_blackmarble_table) with a Container added. Slot grids scale with the tabletop surface area, any item may be
+    /// stored (unless Allowed Items lists specific items), and every stored stack is shown on the tabletop in its slot:
+    /// a loose, jittered hex-grid layout with clusters of small items so the table looks abundant.
     /// </summary>
     internal static class BanquetTables
     {
@@ -36,50 +37,47 @@ namespace SupplyBarrels
         {
             // Wiki sizes (m): Table 2.5 x 1.2 top, Round table 2.5 diameter, Long heavy table ~4 x 2, Black marble table ~3 x 2.
             new BanquetTableDef { Prefab = "sb_banquet_table", DisplayName = "Banquet Table", BasePrefab = "piece_table",
-                Columns = 4, Rows = 2, Round = false, DefaultCosts = "FineWood:6:True", Station = CraftingStations.Workbench,
-                Description = "A banquet table for serving food. Holds 8 dishes (4x2) and shows them on the tabletop. Only food you can eat." },
+                Columns = 4, Rows = 4, Round = false, DefaultCosts = "FineWood:6:True", Station = CraftingStations.Workbench,
+                Description = "A banquet table for serving. Holds 16 items (4x4) and shows them on the tabletop in a loose spread." },
             new BanquetTableDef { Prefab = "sb_banquet_table_round", DisplayName = "Round Banquet Table", BasePrefab = "piece_table_round",
-                Columns = 3, Rows = 3, Round = true, DefaultCosts = "FineWood:10:True,Tar:2:True,IronNails:20:True", Station = CraftingStations.Workbench,
-                Description = "A round banquet table for serving food. Holds 9 dishes (3x3, one in the centre) and shows them on the tabletop. Only food you can eat." },
+                Columns = 6, Rows = 4, Round = true, DefaultCosts = "FineWood:10:True,Tar:2:True,IronNails:20:True", Station = CraftingStations.Workbench,
+                Description = "A round banquet table for serving. Holds 24 items (6x4) and shows them in rings spreading out from the centre of the tabletop." },
             new BanquetTableDef { Prefab = "sb_banquet_table_oak", DisplayName = "Long Banquet Table", BasePrefab = "piece_table_oak",
-                Columns = 8, Rows = 2, Round = false, DefaultCosts = "FineWood:20:True,Tar:2:True,IronNails:20:True", Station = CraftingStations.Workbench,
-                Description = "A long heavy banquet table for serving food. Holds 16 dishes (8x2) and shows them on the tabletop. Only food you can eat." },
+                Columns = 8, Rows = 4, Round = false, DefaultCosts = "FineWood:20:True,Tar:2:True,IronNails:20:True", Station = CraftingStations.Workbench,
+                Description = "A long heavy banquet table for serving. Holds 32 items (8x4) and shows them on the tabletop in a loose spread." },
             new BanquetTableDef { Prefab = "sb_banquet_table_blackmarble", DisplayName = "Black Marble Banquet Table", BasePrefab = "piece_blackmarble_table",
-                Columns = 6, Rows = 2, Round = false, DefaultCosts = "BlackMarble:6:True,Copper:3:True", Station = CraftingStations.Stonecutter,
-                Description = "A black marble banquet table for serving food. Holds 12 dishes (6x2) and shows them on the tabletop. Only food you can eat." },
+                Columns = 6, Rows = 4, Round = false, DefaultCosts = "BlackMarble:6:True,Copper:3:True", Station = CraftingStations.Stonecutter,
+                Description = "A black marble banquet table for serving. Holds 24 items (6x4) and shows them on the tabletop in a loose spread." },
+        };
+
+        // Slot grids of the first banquet-table build. A saved config that still has exactly these is moved to the new defaults once.
+        internal static readonly Dictionary<string, Vector2Int> PreviousDefaultSizes = new Dictionary<string, Vector2Int>(StringComparer.Ordinal)
+        {
+            { "sb_banquet_table", new Vector2Int(4, 2) },
+            { "sb_banquet_table_round", new Vector2Int(3, 3) },
+            { "sb_banquet_table_oak", new Vector2Int(8, 2) },
+            { "sb_banquet_table_blackmarble", new Vector2Int(6, 2) },
         };
 
         public static BanquetTableDef DefOf(BarrelRuntime rt) =>
             rt?.Def != null && rt.Def.IsBanquetTable ? Definitions.FirstOrDefault(d => d.Prefab == rt.Def.Prefab) : null;
 
-        // ---- edible-food filter ----
+        // ---- allowed items ----
 
-        /// <summary>
-        /// True only for food a player can eat: the game itself only lets players consume ItemType.Consumable
-        /// (Humanoid.CanConsumeItem), and food is a consumable that gives health, stamina or eitr.
-        /// Meads/potions and Bukeperries are Consumable but have no food values; raw ingredients, seeds and gear
-        /// are not Consumable. Works for vanilla, BoneAppetit, Valharvest and other cooking mods alike.
-        /// </summary>
-        public static bool IsEdiblePlayerFood(ItemDrop.ItemData item)
-        {
-            if (item == null || item.m_shared == null) return false;
-            var s = item.m_shared;
-            if (s.m_itemType != ItemDrop.ItemData.ItemType.Consumable) return false;
-            return s.m_food > 0f || s.m_foodStamina > 0f || s.m_foodEitr > 0f;
-        }
-
+        /// <summary>"auto", "all", "*", blank: no list, anything may be placed.</summary>
         public static bool IsAuto(string raw)
         {
             var t = (raw ?? "").Trim();
-            return t.Length == 0 || t == "*" || t.Equals(AutoAllowed, StringComparison.OrdinalIgnoreCase);
+            return t.Length == 0 || t == "*" || t.Equals(AutoAllowed, StringComparison.OrdinalIgnoreCase)
+                || t.Equals("all", StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>Banquet tables accept edible food; if Allowed Items is a list, only edible food on that list.</summary>
+        /// <summary>Banquet tables accept any item; if Allowed Items is a list, only items on that list.</summary>
         public static bool Allowed(BarrelRuntime rt, ItemDrop.ItemData item)
         {
-            if (!IsEdiblePlayerFood(item)) return false;
+            if (item == null) return true;
             Plugin.RefreshAllowed(rt);
-            if (rt.AllowedSet.Count == 0) return true;
+            if (rt.AllowedSet == null || rt.AllowedSet.Count == 0) return true;
             var name = BarrelLookup.ItemPrefabName(item);
             return name != null && rt.AllowedSet.Contains(name);
         }
@@ -90,7 +88,7 @@ namespace SupplyBarrels
             if (IsAuto(raw))
             {
                 rt.AllowedRaw = raw;
-                rt.AllowedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // empty = any edible food
+                rt.AllowedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // empty = anything
                 return;
             }
             if (raw == rt.AllowedRaw) return;
@@ -99,6 +97,7 @@ namespace SupplyBarrels
                 raw.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()),
                 StringComparer.OrdinalIgnoreCase);
         }
+
 
         // ---- prefab ----
 
@@ -200,6 +199,9 @@ namespace SupplyBarrels
             }
             rt.PrefabObject = clone;
             Plugin.ApplyPieceSettingsSafe(rt);
+            // Testing toggle: make the table free and station-free even if the cost settings could not be applied yet.
+            var builtPiece = clone.GetComponent<Piece>();
+            if (builtPiece != null) ApplyBuildRequirements(rt, builtPiece);
 
             if (inMainScene)
             {
@@ -208,6 +210,46 @@ namespace SupplyBarrels
             }
             Plugin.Log?.LogInfo($"{def.DisplayName} registered (base: {def.BasePrefab}, {container.m_width}x{container.m_height}).");
             return true;
+        }
+
+        /// <summary>
+        /// Testing toggle [General] "Free Banquet Table Builds (Testing)": when true, clears the table's build requirements
+        /// (m_resources = empty) and crafting station (null). Valheim's Player.HaveRequirements then treats the piece as known
+        /// (no materials or station to have discovered) and buildable anywhere for free, and ConsumeResources takes nothing.
+        /// When false, the normal costs (from the table's Crafting Costs setting, applied by Plugin.ApplyCraftingCosts just before)
+        /// are kept and the crafting station is restored from the vanilla table it was cloned from (Workbench, or Stonecutter
+        /// for the Black Marble Banquet Table).
+        /// </summary>
+        public static void ApplyBuildRequirements(BarrelRuntime rt, Piece piece)
+        {
+            var def = DefOf(rt);
+            if (def == null || piece == null) return;
+            bool free = Plugin.FreeBanquetBuilds != null && Plugin.FreeBanquetBuilds.Value;
+            // Remember the normal costs/station whenever the table is not free, so turning the toggle off restores them
+            // even if the cost settings could not be re-applied (for example ObjectDB not loaded yet).
+            if (piece.m_resources != null && piece.m_resources.Length > 0) rt.NormalResources = piece.m_resources;
+            if (piece.m_craftingStation != null) rt.NormalStation = piece.m_craftingStation;
+            Piece.Requirement[] reqs = free ? Array.Empty<Piece.Requirement>() : (rt.NormalResources ?? piece.m_resources);
+            CraftingStation station = free ? null : (rt.NormalStation ?? NormalStation(def, piece));
+
+            piece.m_resources = reqs;
+            piece.m_craftingStation = station;
+            // Keep any copies of the piece in step (same as Plugin.ApplyCraftingCosts does for costs).
+            foreach (var other in Resources.FindObjectsOfTypeAll<Piece>())
+            {
+                if (other == null || other == piece || other.m_name != piece.m_name) continue;
+                other.m_resources = reqs;
+                other.m_craftingStation = station;
+            }
+        }
+
+        private static CraftingStation NormalStation(BanquetTableDef def, Piece piece)
+        {
+            var basePiece = FindPrefabAsset(def.BasePrefab, true)?.GetComponent<Piece>();
+            if (basePiece != null && basePiece.m_craftingStation != null) return basePiece.m_craftingStation;
+            var stationPrefab = PrefabManager.Instance.GetPrefab(def.Station) ?? FindPrefabAsset(def.Station, false);
+            var station = stationPrefab != null ? stationPrefab.GetComponent<CraftingStation>() : null;
+            return station != null ? station : piece.m_craftingStation;
         }
 
         public static void RegisterAll(HashSet<string> registered, bool inMainScene)
@@ -225,14 +267,18 @@ namespace SupplyBarrels
         }
     }
 
-    /// <summary>Per placed banquet table: rebuilds the food shown on the tabletop when the inventory changes or loads.</summary>
+
+    /// <summary>Per placed banquet table: rebuilds the items shown on the tabletop when the inventory changes or loads.</summary>
     public class BanquetTableVisuals : MonoBehaviour
     {
         public const string HolderName = "sb_banquet_display";
-        private const float EdgeMargin = 0.08f;     // keep food this far inside the tabletop edge (metres)
-        private const float CellFill = 0.82f;       // max food footprint as a fraction of its slot cell
-        private const float MinFill = 0.45f;        // tiny foods are scaled up to at least this fraction of the cell
-        private const float MaxFoodHeight = 0.45f;
+        private const float EdgeMargin = 0.06f;     // keep items this far inside the tabletop edge (metres)
+        private const float CellFill = 0.82f;       // previous per-item footprint as a fraction of its slot cell (bowls are 2x this)
+        private const float MinFill = 0.45f;        // tiny items are scaled up to at least this fraction of the cell
+        private const float MaxItemHeight = 0.45f;
+        private const float Jitter = 0.10f;         // +/- this fraction of the slot spacing, deterministic per table + slot
+
+        private enum Kind { Small, Medium, Dish, Other }
 
         private static readonly List<BanquetTableVisuals> Live = new List<BanquetTableVisuals>();
 
@@ -414,6 +460,108 @@ namespace SupplyBarrels
             }
         }
 
+        // ---- deterministic randomness ----
+
+        /// <summary>
+        /// Seed from the table's world position (rounded to cm), so the scatter is fixed for a placed table and
+        /// identical after reloads and on every client. (ZDO ids are reassigned on load, so they are not used.)
+        /// </summary>
+        private uint TableSeed()
+        {
+            Vector3 p = transform.position;
+            unchecked
+            {
+                uint h = 2166136261u;
+                h = (h ^ (uint)Mathf.RoundToInt(p.x * 100f)) * 16777619u;
+                h = (h ^ (uint)Mathf.RoundToInt(p.y * 100f)) * 16777619u;
+                h = (h ^ (uint)Mathf.RoundToInt(p.z * 100f)) * 16777619u;
+                return h;
+            }
+        }
+
+        /// <summary>Deterministic value in [0, 1) from seed, slot and salt.</summary>
+        private static float Hash01(uint seed, int slot, int salt)
+        {
+            unchecked
+            {
+                uint h = seed ^ 0x9E3779B9u;
+                h ^= (uint)(slot + 1) * 0x85EBCA6Bu; h *= 0xC2B2AE35u; h ^= h >> 15;
+                h ^= (uint)(salt + 1) * 0x27D4EB2Fu; h *= 0x165667B1u;
+                h ^= h >> 16; h *= 0x7FEB352Du; h ^= h >> 15; h *= 0x846CA68Bu; h ^= h >> 16;
+                return (h & 0xFFFFFF) / 16777216f;
+            }
+        }
+
+        private static float Signed(uint seed, int slot, int salt) => Hash01(seed, slot, salt) * 2f - 1f;
+
+        // ---- item categories ----
+
+        private static readonly string[] DishWords =
+        {
+            "bowl", "plate", "platter", "stew", "soup", "pie", "salad", "porridge", "pudding", "feast", "meal", "dish",
+            "ragout", "ragu", "curry", "pasta", "ramen", "roast", "skewer", "cake", "tart", "casserole", "chowder", "jambalaya",
+            "risotto", "lasagna", "omelet", "omelette", "quiche", "tray", "platter", "gruel", "broth", "stuing", "sauce",
+        };
+
+        private static readonly string[] SmallWords =
+        {
+            "raspberry", "blueberry", "blueberr", "cloudberry", "cloudberr", "berry", "berries", "grape", "nut", "seed", "spice",
+            "pepper", "raisin", "currant", "cranberr", "lingonberr", "juniper", "olive", "pea", "bean", "grain", "rice", "barley",
+        };
+
+        private static readonly string[] MediumWords =
+        {
+            "apple", "pear", "peach", "orange", "lemon", "lime", "plum", "apricot", "fig", "fruit", "carrot", "turnip", "onion",
+            "mushroom", "egg", "sausage", "jerky", "bread", "meat", "fish", "cheese", "honey", "potato", "corn", "tomato",
+            "garlic", "beet", "cabbage", "pepper", "neck", "tail", "lox", "serpent", "chicken", "cook", "drumstick", "wing",
+            "haunch", "steak", "boar", "deer", "wolf", "hare", "piquant", "misthare", "seeker", "bug", "maggot", "larva",
+        };
+
+        private static bool ContainsAny(string s, string[] words)
+        {
+            foreach (var w in words) if (s.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+
+        /// <summary>Visual category of an item, from its prefab name, shared name and item type, with mesh size as a fallback.</summary>
+        private static Kind Classify(ItemDrop.ItemData it, string prefabName, Bounds natural)
+        {
+            string shared = it?.m_shared?.m_name ?? "";
+            string n = (prefabName ?? "") + " " + shared;
+            var type = it?.m_shared != null ? it.m_shared.m_itemType : ItemDrop.ItemData.ItemType.None;
+
+            // Gear keeps its natural tabletop look rather than being clustered or doubled.
+            bool gear = type == ItemDrop.ItemData.ItemType.OneHandedWeapon || type == ItemDrop.ItemData.ItemType.TwoHandedWeapon
+                || type == ItemDrop.ItemData.ItemType.TwoHandedWeaponLeft || type == ItemDrop.ItemData.ItemType.Bow
+                || type == ItemDrop.ItemData.ItemType.Shield || type == ItemDrop.ItemData.ItemType.Helmet
+                || type == ItemDrop.ItemData.ItemType.Chest || type == ItemDrop.ItemData.ItemType.Legs
+                || type == ItemDrop.ItemData.ItemType.Hands || type == ItemDrop.ItemData.ItemType.Shoulder
+                || type == ItemDrop.ItemData.ItemType.Tool || type == ItemDrop.ItemData.ItemType.Torch
+                || type == ItemDrop.ItemData.ItemType.Utility || type == ItemDrop.ItemData.ItemType.Attach_Atgeir;
+
+            if (!gear && ContainsAny(n, DishWords)) return Kind.Dish;
+
+            float foot = Mathf.Max(natural.size.x, natural.size.z);
+            float height = natural.size.y;
+            bool trophy = type == ItemDrop.ItemData.ItemType.Trophy || n.IndexOf("trophy", StringComparison.OrdinalIgnoreCase) >= 0;
+
+            if (!gear && !trophy)
+            {
+                if (ContainsAny(n, SmallWords)) return Kind.Small;
+                if (ContainsAny(n, MediumWords)) return Kind.Medium;
+            }
+            if (gear || trophy) return Kind.Other;
+
+            // Unknown items: go by the drop model's natural size (metres).
+            if (foot > 1e-4f && foot <= 0.13f && height <= 0.16f) return Kind.Small;
+            if (foot > 0.13f && foot <= 0.42f && height <= 0.40f) return Kind.Medium;
+            return Kind.Other;
+        }
+
+        // ---- layout ----
+
+        private struct Slot { public float X, Z; }
+
         private void Refresh()
         {
             if (_container == null) _container = GetComponent<Container>();
@@ -442,9 +590,9 @@ namespace SupplyBarrels
             float minX = _top.min.x + EdgeMargin, maxX = _top.max.x - EdgeMargin;
             float minZ = _top.min.z + EdgeMargin, maxZ = _top.max.z - EdgeMargin;
             if (maxX <= minX || maxZ <= minZ) { minX = _top.min.x; maxX = _top.max.x; minZ = _top.min.z; maxZ = _top.max.z; }
-            float cellW = (maxX - minX) / cols;
-            float cellD = (maxZ - minZ) / rows;
-            float cx = (minX + maxX) * 0.5f, cz = (minZ + maxZ) * 0.5f;
+
+            uint seed = TableSeed();
+            var slots = BuildLayout(cols, rows, minX, maxX, minZ, maxZ, seed, out float spacing);
 
             foreach (var it in stacks)
             {
@@ -452,60 +600,245 @@ namespace SupplyBarrels
                 {
                     int gx = Mathf.Clamp(it.m_gridPos.x, 0, cols - 1);
                     int gy = Mathf.Clamp(it.m_gridPos.y, 0, rows - 1);
-                    float x = minX + (gx + 0.5f) * cellW;
-                    float z = maxZ - (gy + 0.5f) * cellD; // inventory row 0 = far side of the table
-                    float cell = Mathf.Min(cellW, cellD);
-
-                    if (_round)
-                    {
-                        // Fit the grid into the circle: shrink the square layout so its corner cells stay on the tabletop.
-                        float radius = Mathf.Min(maxX - minX, maxZ - minZ) * 0.5f;
-                        float hx = (cols - 1) * 0.5f * cellW, hz = (rows - 1) * 0.5f * cellD;
-                        float corner = Mathf.Sqrt(hx * hx + hz * hz);
-                        float k = corner > 1e-4f ? Mathf.Min(1f, radius * 0.72f / corner) : 1f;
-                        x = cx + (x - cx) * k;
-                        z = cz + (z - cz) * k;
-                        cell *= Mathf.Max(k, 0.6f);
-                    }
+                    int index = gx + gy * cols;
+                    var slot = slots[index];
 
                     var prefab = it.m_dropPrefab;
                     if (prefab == null && ObjectDB.instance != null)
                         prefab = ObjectDB.instance.GetItemPrefab(BarrelLookup.ItemPrefabName(it) ?? "");
                     if (prefab == null) continue;
-                    PlaceFood(prefab, holder, x, topY, z, cell, mul, gx + gy * cols);
+                    PlaceSlot(it, prefab, holder, slot.X, topY, slot.Z, spacing, mul, index, seed,
+                              minX, maxX, minZ, maxZ);
                 }
-                catch (Exception e) { Plugin.Log?.LogWarning($"Banquet table: could not show food: {e.Message}"); }
+                catch (Exception e) { Plugin.Log?.LogWarning($"Banquet table: could not show item: {e.Message}"); }
             }
         }
 
-        private void PlaceFood(GameObject prefab, Transform holder, float x, float topY, float z, float cell, float mul, int index)
+        /// <summary>
+        /// Loose hex grid: slot centres on a grid whose odd rows (inventory row 0 = far side) are shifted by half a column,
+        /// then every slot is nudged by up to +/-10% of the spacing. Everything stays inside the usable tabletop.
+        /// On the round table the layout is fitted into the circular top.
+        /// </summary>
+        private Slot[] BuildLayout(int cols, int rows, float minX, float maxX, float minZ, float maxZ, uint seed, out float spacing)
         {
-            var vis = Visuals.MakeVisual(prefab, holder);
-            if (vis == null) return;
-            vis.name = "sb_banquet_visual";
-            vis.transform.localPosition = Vector3.zero;
-            vis.transform.localRotation = Quaternion.identity;
-            var toHolder = holder.worldToLocalMatrix;
-            if (!Visuals.TryGetLocalBounds(vis, toHolder, out var b))
+            var result = new Slot[cols * rows];
+            float width = maxX - minX, depth = maxZ - minZ;
+            float cx = (minX + maxX) * 0.5f, cz = (minZ + maxZ) * 0.5f;
+            bool stagger = rows >= 2 && cols >= 2;
+
+            // Which rows are offset by half a column.
+            // 4 rows (all default banquet tables): the middle two rows (1 and 2), as Derek asked.
+            // Other row counts: every other row, the usual staggered hex pattern.
+            bool[] offset = new bool[rows];
+            for (int gy = 0; gy < rows; gy++)
+                offset[gy] = stagger && (rows == 4 ? (gy == 1 || gy == 2) : (gy % 2 == 1));
+
+            if (!_round)
             {
-                UnityEngine.Object.Destroy(vis);
-                return;
+                // Column pitch leaves half a column spare for the offset rows; both row types are then centred together.
+                float pitchX = width / (cols + (stagger ? 0.5f : 0f));
+                float pitchZ = depth / rows;
+                spacing = Mathf.Min(pitchX, pitchZ);
+
+                for (int gy = 0; gy < rows; gy++)
+                {
+                    float x0 = cx - pitchX * (cols - 1) * 0.5f - (stagger ? pitchX * 0.25f : 0f) + (offset[gy] ? pitchX * 0.5f : 0f);
+                    float z = cz + pitchZ * (rows - 1) * 0.5f - gy * pitchZ;
+                    for (int gx = 0; gx < cols; gx++)
+                    {
+                        int index = gx + gy * cols;
+                        float x = x0 + gx * pitchX;
+                        float zz = z;
+                        x += Signed(seed, index, 1) * Jitter * pitchX;
+                        zz += Signed(seed, index, 2) * Jitter * pitchZ;
+                        float m = spacing * 0.3f;
+                        x = Mathf.Clamp(x, minX + m, maxX - m);
+                        zz = Mathf.Clamp(zz, minZ + m, maxZ - m);
+                        result[index] = new Slot { X = x, Z = zz };
+                    }
+                }
+                return result;
             }
 
-            float yaw = ((index * 47) % 23) - 11; // -11..+11 degrees, fixed per slot so it doesn't jump on refresh
-            vis.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            // Round table: concentric rings filled from the centre outward by slot index
+            // (slot 0 in the centre, then a tight ring of 4, then rings of ~8, ~12, ... out to the safe rim).
+            float radius = Mathf.Min(width, depth) * 0.5f;
+            int n = cols * rows;
+            var rings = RingCounts(n);
+            int ringCount = rings.Count;           // ring 0 is the centre (1 slot)
+            float outer = radius * 0.80f;          // outermost ring centres, leaving room for item size + jitter
+            float ringStep = ringCount > 1 ? outer / (ringCount - 1) : outer;
+            spacing = Mathf.Max(0.05f, ringStep);
+            int idx = 0;
+            for (int ring = 0; ring < ringCount && idx < n; ring++)
+            {
+                int inRing = rings[ring];
+                float rr = ring * ringStep;
+                float phase = Hash01(seed, 1000 + ring, 5) * Mathf.PI * 2f;
+                for (int j = 0; j < inRing && idx < n; j++, idx++)
+                {
+                    float a = phase + j * Mathf.PI * 2f / inRing;
+                    float x = cx + Mathf.Cos(a) * rr;
+                    float zz = cz + Mathf.Sin(a) * rr;
+                    x += Signed(seed, idx, 1) * Jitter * spacing;
+                    zz += Signed(seed, idx, 2) * Jitter * spacing;
+                    float dx = x - cx, dz = zz - cz;
+                    float d = Mathf.Sqrt(dx * dx + dz * dz);
+                    float lim = radius * 0.84f;
+                    if (d > lim && d > 1e-5f) { x = cx + dx * lim / d; zz = cz + dz * lim / d; }
+                    result[idx] = new Slot { X = x, Z = zz };
+                }
+            }
+            return result;
+        }
 
-            float target = Mathf.Max(0.05f, cell * CellFill);
-            float foot = Mathf.Max(b.size.x, b.size.z);
-            float scale = 1f;
-            if (foot > target) scale = target / foot;
-            else if (foot > 1e-4f && foot < cell * MinFill) scale = (cell * MinFill) / foot;
-            if (b.size.y * scale > MaxFoodHeight && b.size.y > 1e-4f) scale = MaxFoodHeight / b.size.y;
+        /// <summary>
+        /// Slots per ring for any slot count: 1 centre, an inner ring of up to 4, then rings of 8, 12, 16 ...
+        /// A short last ring is merged into the previous one when tiny, so the rim never looks sparse.
+        /// </summary>
+        internal static List<int> RingCounts(int n)
+        {
+            var rings = new List<int>();
+            if (n <= 0) return rings;
+            rings.Add(1);
+            int left = n - 1;
+            int cap = 4;
+            while (left > 0)
+            {
+                int take = Mathf.Min(cap, left);
+                rings.Add(take);
+                left -= take;
+                cap += cap == 4 ? 4 : 4;   // 4, 8, 12, 16 ...
+            }
+            if (rings.Count > 3 && rings[rings.Count - 1] < 3)
+            {
+                rings[rings.Count - 2] += rings[rings.Count - 1];
+                rings.RemoveAt(rings.Count - 1);
+            }
+            return rings;
+        }
+
+        // ---- placement ----
+
+        private void PlaceSlot(ItemDrop.ItemData it, GameObject prefab, Transform holder, float x, float topY, float z, float cell, float mul,
+                               int index, uint seed, float minX, float maxX, float minZ, float maxZ)
+        {
+            // Measure the natural model once.
+            var probe = Visuals.MakeVisual(prefab, holder);
+            if (probe == null) return;
+            probe.transform.localPosition = Vector3.zero;
+            probe.transform.localRotation = Quaternion.identity;
+            var toHolder = holder.worldToLocalMatrix;
+            if (!Visuals.TryGetLocalBounds(probe, toHolder, out var natural))
+            {
+                UnityEngine.Object.Destroy(probe);
+                return;
+            }
+            UnityEngine.Object.DestroyImmediate(probe);
+
+            Kind kind = Classify(it, prefab.name, natural);
+            int count;
+            switch (kind)
+            {
+                case Kind.Small: count = Hash01(seed, index, 11) < 0.5f ? 5 : 6; break;
+                case Kind.Medium: count = Hash01(seed, index, 12) < 0.5f ? 2 : 3; break;
+                default: count = 1; break;
+            }
+
+            float foot = Mathf.Max(natural.size.x, natural.size.z);
+            float prevTarget = Mathf.Max(0.05f, cell * CellFill);
+
+            // Previous per-item scale (the old single-item fit), used as the reference for the 2x dishes.
+            float prevScale = 1f;
+            if (foot > prevTarget) prevScale = prevTarget / foot;
+            else if (foot > 1e-4f && foot < cell * MinFill) prevScale = (cell * MinFill) / foot;
+            if (natural.size.y * prevScale > MaxItemHeight && natural.size.y > 1e-4f) prevScale = MaxItemHeight / natural.size.y;
+
+            float scale;
+            if (kind == Kind.Dish)
+            {
+                scale = prevScale * 2f;
+                // Don't swallow neighbouring slots: limit the footprint to ~1.7 slot spacings.
+                float maxFoot = cell * 1.7f;
+                if (foot * scale > maxFoot && foot > 1e-4f) scale = maxFoot / foot;
+                if (natural.size.y * scale > MaxItemHeight * 1.6f && natural.size.y > 1e-4f) scale = MaxItemHeight * 1.6f / natural.size.y;
+            }
+            else if (count > 1)
+            {
+                // Each copy in a cluster is a bit smaller than a lone item so the pile fits its slot.
+                float each = kind == Kind.Small ? cell * 0.42f : cell * 0.62f;
+                scale = foot > 1e-4f ? each / foot : 1f;
+                // keep tiny meshes from becoming invisible and huge meshes from dominating
+                scale = Mathf.Clamp(scale, 0.35f, 3f);
+                if (natural.size.y * scale > MaxItemHeight && natural.size.y > 1e-4f) scale = MaxItemHeight / natural.size.y;
+            }
+            else
+            {
+                scale = prevScale;
+            }
             scale *= mul;
-            vis.transform.localScale = vis.transform.localScale * scale;
 
-            if (!Visuals.TryGetLocalBounds(vis, toHolder, out b)) { UnityEngine.Object.Destroy(vis); return; }
-            vis.transform.localPosition += new Vector3(x - b.center.x, topY - b.min.y, z - b.center.z);
+            float itemFoot = Mathf.Max(foot * scale, 0.02f);
+            float spread = count >= 5 ? itemFoot * 0.62f : (count >= 2 ? itemFoot * 0.48f : 0f);
+            float baseYaw = Signed(seed, index, 3) * 25f;
+            float ringPhase = Hash01(seed, index, 4) * Mathf.PI * 2f;
+
+            for (int k = 0; k < count; k++)
+            {
+                float ox = 0f, oz = 0f;
+                if (count == 2)
+                {
+                    float a = ringPhase;
+                    ox = Mathf.Cos(a) * spread; oz = Mathf.Sin(a) * spread;
+                    if (k == 1) { ox = -ox; oz = -oz; }
+                }
+                else if (count == 3)
+                {
+                    float a = ringPhase + k * Mathf.PI * 2f / 3f;
+                    ox = Mathf.Cos(a) * spread; oz = Mathf.Sin(a) * spread;
+                }
+                else if (count > 3)
+                {
+                    if (k == 0) { ox = 0f; oz = 0f; }
+                    else
+                    {
+                        int around = count - 1;
+                        float a = ringPhase + (k - 1) * Mathf.PI * 2f / around;
+                        float rr = spread * (1f + Signed(seed, index, 20 + k) * 0.12f);
+                        ox = Mathf.Cos(a) * rr; oz = Mathf.Sin(a) * rr;
+                    }
+                }
+
+                float px = x + ox, pz = z + oz;
+                // keep each copy on the tabletop
+                float half = itemFoot * 0.5f;
+                if (!_round)
+                {
+                    px = Mathf.Clamp(px, minX + half * 0.6f, maxX - half * 0.6f);
+                    pz = Mathf.Clamp(pz, minZ + half * 0.6f, maxZ - half * 0.6f);
+                }
+                else
+                {
+                    float rcx = (minX + maxX) * 0.5f, rcz = (minZ + maxZ) * 0.5f;
+                    float radius = Mathf.Min(maxX - minX, maxZ - minZ) * 0.5f;
+                    float dx = px - rcx, dz = pz - rcz;
+                    float d = Mathf.Sqrt(dx * dx + dz * dz);
+                    float lim = Mathf.Max(0f, radius - half * 0.6f);
+                    if (d > lim && d > 1e-5f) { px = rcx + dx * lim / d; pz = rcz + dz * lim / d; }
+                }
+
+                var vis = Visuals.MakeVisual(prefab, holder);
+                if (vis == null) continue;
+                vis.name = "sb_banquet_visual";
+                vis.transform.localPosition = Vector3.zero;
+                float yaw = baseYaw + Signed(seed, index, 40 + k) * 40f;
+                vis.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+                vis.transform.localScale = vis.transform.localScale * scale;
+                if (!Visuals.TryGetLocalBounds(vis, toHolder, out var b)) { UnityEngine.Object.Destroy(vis); continue; }
+                // small lift per copy in a pile avoids coplanar z-fighting without visible floating
+                float lift = k == 0 ? 0f : 0.002f * k;
+                vis.transform.localPosition += new Vector3(px - b.center.x, topY + lift - b.min.y, pz - b.center.z);
+            }
         }
     }
 
