@@ -273,6 +273,17 @@ namespace SupplyBarrels
     {
         public const string HolderName = "sb_banquet_display";
         private const float EdgeMargin = 0.06f;     // keep items this far inside the tabletop edge (metres)
+        // Polish pass: extra inset so outer rows + jitter + cluster radii stay on the planks.
+        private const float ExtraInsetZ = 0.07f;    // front/back: + this fraction of the tabletop depth
+        private const float ExtraInsetX = 0.025f;   // left/right: + this fraction of the tabletop width
+        private const float RoundOuterRing = 0.75f; // round table: outermost ring centres, as a fraction of the top radius (was 0.80)
+        private const float RoundRingLimit = 0.79f; // round table: slot centres pulled in to this fraction of the radius (was 0.84)
+        private const float RoundCopyLimit = 0.93f; // round table: no displayed copy reaches past this fraction of the radius
+        private const float ClusterSpread = 0.29f;  // 2-3 item clusters: copy offset as a fraction of one copy's footprint (was 0.48)
+        private const float PileSpread = 0.55f;     // 5-6 item piles: ring radius as a fraction of one copy's footprint (was 0.62)
+        private const float ThinBoost = 1.4f;       // tiny/thin veggies and herbs are drawn this much larger
+        private const float CopyLift = 0.001f;      // lift per extra copy in a pile, to avoid coplanar z-fighting (was 0.002)
+        private const float MaxSurfaceDrop = 0.15f; // a sampled tabletop may sit at most this far below the mesh top (metres)
         private const float CellFill = 0.82f;       // previous per-item footprint as a fraction of its slot cell (bowls are 2x this)
         private const float MinFill = 0.45f;        // tiny items are scaled up to at least this fraction of the cell
         private const float MaxItemHeight = 0.45f;
@@ -291,6 +302,7 @@ namespace SupplyBarrels
         private bool _measured;
         private Bounds _top;          // table bounds in the table root's local space
         private bool _round;
+        private float _surfaceY;     // height of the flat tabletop surface in the table root's local space
 
         public static void PreparePrefab(GameObject clone)
         {
@@ -407,7 +419,159 @@ namespace SupplyBarrels
             finally { if (holder != null) holder.gameObject.SetActive(holderActive); }
             if (!ok) return false;
             _top = MeasureLocalBounds(gameObject, out var lb) ? lb : new Bounds(transform.InverseTransformPoint(world.center), world.size);
+            _surfaceY = FindTabletopSurface();
             _measured = true;
+            return true;
+        }
+
+        /// <summary>
+        /// Height of the flat tabletop (root local space). The mesh bounds top (_top.max.y) is the highest point of the
+        /// whole model, which on the Long heavy table (piece_table_oak) is raised by the iron rivet studs along the rim,
+        /// so items placed at _top.max.y float above the planks. Instead:
+        ///  1. Mesh: area-weighted histogram of upward-facing triangles near the top; the flat planks cover far more
+        ///     area than the stud tops, so the dominant height is the plank surface. Used only if every mesh is readable.
+        ///  2. Colliders: rays cast straight down onto this table's own colliders on a grid over the inner tabletop;
+        ///     the median hit ignores small raised studs (mesh colliders). Used for unreadable meshes.
+        ///  A candidate is accepted only if it is at or below the mesh top and within MaxSurfaceDrop of it.
+        ///  Otherwise the mesh top is kept (tables whose top really is the highest point are unchanged).
+        /// </summary>
+        private float FindTabletopSurface()
+        {
+            float top = _top.max.y;
+            float best = top;
+            string how = "mesh bounds top";
+            try
+            {
+                if (TryMeshSurface(out float meshY) && AcceptSurface(meshY, top)) { best = meshY; how = "upward mesh faces"; }
+                else if (TryColliderSurface(out float colY) && AcceptSurface(colY, top)) { best = colY; how = "collider ray median"; }
+            }
+            catch (Exception e) { Plugin.Log?.LogWarning($"Banquet table surface sampling failed, using mesh top: {e.Message}"); }
+            var rt = BarrelLookup.ForContainer(_container);
+            Plugin.Log?.LogInfo($"Banquet table surface: {how}, y {best:0.###} (mesh top {top:0.###}, drop {top - best:0.###} m)" +
+                                (rt?.Def != null ? $" [{rt.Def.Prefab}]" : ""));
+            return best;
+        }
+
+        private static bool AcceptSurface(float y, float top) => y <= top + 0.002f && y >= top - MaxSurfaceDrop;
+
+        private static bool IsDisplayHolder(Transform t, Transform root)
+        {
+            while (t != null && t != root)
+            {
+                if (t.name == HolderName) return true;
+                t = t.parent;
+            }
+            return false;
+        }
+
+        private HashSet<Renderer> LowerLods()
+        {
+            var lower = new HashSet<Renderer>();
+            try
+            {
+                foreach (var lg in GetComponentsInChildren<LODGroup>(true))
+                {
+                    if (lg == null) continue;
+                    var lods = lg.GetLODs();
+                    if (lods == null || lods.Length < 2) continue;
+                    var first = new HashSet<Renderer>();
+                    foreach (var rr in lods[0].renderers) if (rr != null) first.Add(rr);
+                    for (int i = 1; i < lods.Length; i++)
+                        foreach (var rr in lods[i].renderers)
+                            if (rr != null && !first.Contains(rr)) lower.Add(rr);
+                }
+            }
+            catch (Exception) { }
+            return lower;
+        }
+
+        private bool TryMeshSurface(out float y)
+        {
+            y = 0f;
+            var lower = LowerLods();
+            var toLocal = transform.worldToLocalMatrix;
+            var bins = new Dictionary<int, float>();   // 2 mm bins of triangle height -> upward projected area
+            float top = _top.max.y;
+            float band = top - Mathf.Max(0.10f, _top.size.y * 0.25f);
+            int meshes = 0;
+            foreach (var mf in GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.sharedMesh == null) continue;
+                var mr = mf.GetComponent<MeshRenderer>();
+                if (mr != null && (!mr.enabled || lower.Contains(mr))) continue;
+                if (!ActiveChain(mf.transform, transform) || IsDisplayHolder(mf.transform, transform)) continue;
+                var mesh = mf.sharedMesh;
+                if (!mesh.isReadable) return false;
+                meshes++;
+                var m = toLocal * mf.transform.localToWorldMatrix;
+                var verts = mesh.vertices;
+                for (int sub = 0; sub < mesh.subMeshCount; sub++)
+                {
+                    if (mesh.GetTopology(sub) != MeshTopology.Triangles) continue;
+                    var tri = mesh.GetTriangles(sub);
+                    for (int i = 0; i + 2 < tri.Length; i += 3)
+                    {
+                        Vector3 a = m.MultiplyPoint3x4(verts[tri[i]]);
+                        Vector3 b = m.MultiplyPoint3x4(verts[tri[i + 1]]);
+                        Vector3 c = m.MultiplyPoint3x4(verts[tri[i + 2]]);
+                        Vector3 nrm = Vector3.Cross(b - a, c - a);   // length = 2 * area
+                        float len = nrm.magnitude;
+                        if (len < 1e-9f) continue;
+                        if (nrm.y / len < 0.85f) continue;          // upward-facing, nearly flat
+                        float cy = (a.y + b.y + c.y) / 3f;
+                        if (cy < band) continue;
+                        int bin = Mathf.RoundToInt(cy / 0.002f);
+                        bins.TryGetValue(bin, out float area);
+                        bins[bin] = area + 0.5f * Mathf.Abs(nrm.y);
+                    }
+                }
+            }
+            if (meshes == 0 || bins.Count == 0) return false;
+            int bestBin = 0; float bestArea = -1f;
+            foreach (var kv in bins) if (kv.Value > bestArea) { bestArea = kv.Value; bestBin = kv.Key; }
+            // average the winning bin with its neighbours (planks can be a hair uneven)
+            float sum = 0f, wsum = 0f;
+            for (int d = -1; d <= 1; d++)
+                if (bins.TryGetValue(bestBin + d, out float a2)) { sum += (bestBin + d) * 0.002f * a2; wsum += a2; }
+            y = wsum > 0f ? sum / wsum : bestBin * 0.002f;
+            return true;
+        }
+
+        private bool TryColliderSurface(out float y)
+        {
+            y = 0f;
+            var cols = new HashSet<Collider>();
+            foreach (var c in GetComponentsInChildren<Collider>(false))
+                if (c != null && c.enabled && !c.isTrigger && !IsDisplayHolder(c.transform, transform)) cols.Add(c);
+            if (cols.Count == 0) return false;
+            var hits = new List<float>();
+            const int grid = 9;
+            float startY = _top.max.y + 0.5f;
+            for (int i = 0; i < grid; i++)
+            {
+                for (int j = 0; j < grid; j++)
+                {
+                    float fx = 0.15f + 0.70f * i / (grid - 1);
+                    float fz = 0.15f + 0.70f * j / (grid - 1);
+                    float lx = Mathf.Lerp(_top.min.x, _top.max.x, fx);
+                    float lz = Mathf.Lerp(_top.min.z, _top.max.z, fz);
+                    Vector3 from = transform.TransformPoint(new Vector3(lx, startY, lz));
+                    Vector3 dir = -transform.up;
+                    var all = Physics.RaycastAll(from, dir, _top.size.y + 1f, ~0, QueryTriggerInteraction.Ignore);
+                    float bestY = float.NegativeInfinity;
+                    bool any = false;
+                    foreach (var h in all)
+                    {
+                        if (h.collider == null || !cols.Contains(h.collider)) continue;
+                        float ly = transform.InverseTransformPoint(h.point).y;
+                        if (!any || ly > bestY) { bestY = ly; any = true; }
+                    }
+                    if (any) hits.Add(bestY);
+                }
+            }
+            if (hits.Count < 5) return false;
+            hits.Sort();
+            y = hits[hits.Count / 2];
             return true;
         }
 
@@ -517,6 +681,42 @@ namespace SupplyBarrels
             "haunch", "steak", "boar", "deer", "wolf", "hare", "piquant", "misthare", "seeker", "bug", "maggot", "larva",
         };
 
+        // Extra dish words for modded/misspelled names (BoneAppetit "Omlette", pizzas, pancakes, yogurt, mashed potato...).
+        private static readonly string[] ExtraDishWords =
+        {
+            "pizza", "pancake", "yogurt", "yoghurt", "mashed", "sandwich", "omlette", "buoyant", "noodles",
+        };
+
+        /// <summary>
+        /// Modded dishes served in a bowl or on a plate whose prefab names contain no dish word. Checked from the
+        /// BoneAppetit 3.4.0 and ValHarvest asset bundles (drop-model meshes and materials).
+        /// ValHarvest: buoyant_breeze is a bowl of greens (the small green bowl that stayed at 1x), yogurt and
+        /// mashedPotatos are bowls, and most ValHarvest plates reuse the shared spaghetti plate mesh.
+        /// </summary>
+        private static readonly HashSet<string> ModdedDishPrefabs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            // ValHarvest bowls
+            "buoyant_breeze", "yogurt", "mashedPotatos", "riceBowl", "pumpkin_soup", "pumpkin_soup_meat", "tomato_soup",
+            "ramen", "ramen_tonkotsu",
+            // ValHarvest plates
+            "adventurers_breakfast", "apple_honey", "apple_pie", "apple_slices", "bbq_meat", "boiled_corn", "butteredPotato",
+            "caramelized_apple", "cheese_sandwich", "chicken_potato", "corn_food", "dragomellete", "eggBacon", "eggMeat",
+            "egg_fried_bread", "grilled_meat", "pasta_tomato_sauce", "pilemup", "potatoes_boiled", "riceEgg", "riceEggMeat",
+            "spaghetti", "spaghetti_meatballs", "tomato_sandwich",
+            // BoneAppetit bowls / plates / served dishes
+            "rk_broth", "rk_fishstew", "rk_porridge", "rk_butter", "rk_glazedcarrots", "rk_pizza", "rk_porkrind",
+            "rk_omlette", "rk_pancake", "rk_candiedturnip", "rk_carrotsticks", "rk_birthday",
+        };
+
+        // Tiny or thin vegetables and herbs that looked small and flat next to apples, cheese and bowls.
+        private static readonly string[] ThinWords =
+        {
+            "carrot", "dandelion", "thistle", "herb", "spice", "leek", "garlic", "chive", "parsley", "sage", "mint",
+            "basil", "rosemary", "thyme", "scallion", "springonion", "ginger", "chili", "chilli",
+        };
+
+        private static string CleanPrefabName(string prefabName) => (prefabName ?? "").Replace("(Clone)", "").Trim();
+
         private static bool ContainsAny(string s, string[] words)
         {
             foreach (var w in words) if (s.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0) return true;
@@ -539,7 +739,8 @@ namespace SupplyBarrels
                 || type == ItemDrop.ItemData.ItemType.Tool || type == ItemDrop.ItemData.ItemType.Torch
                 || type == ItemDrop.ItemData.ItemType.Utility || type == ItemDrop.ItemData.ItemType.Attach_Atgeir;
 
-            if (!gear && ContainsAny(n, DishWords)) return Kind.Dish;
+            if (!gear && ModdedDishPrefabs.Contains(CleanPrefabName(prefabName))) return Kind.Dish;
+            if (!gear && (ContainsAny(n, DishWords) || ContainsAny(n, ExtraDishWords))) return Kind.Dish;
 
             float foot = Mathf.Max(natural.size.x, natural.size.z);
             float height = natural.size.y;
@@ -586,9 +787,11 @@ namespace SupplyBarrels
             Clear(holder);
             if (stacks.Count == 0) return;
 
-            float topY = _top.max.y;
-            float minX = _top.min.x + EdgeMargin, maxX = _top.max.x - EdgeMargin;
-            float minZ = _top.min.z + EdgeMargin, maxZ = _top.max.z - EdgeMargin;
+            float topY = _surfaceY;
+            float insetX = EdgeMargin + _top.size.x * ExtraInsetX;
+            float insetZ = EdgeMargin + _top.size.z * ExtraInsetZ;
+            float minX = _top.min.x + insetX, maxX = _top.max.x - insetX;
+            float minZ = _top.min.z + insetZ, maxZ = _top.max.z - insetZ;
             if (maxX <= minX || maxZ <= minZ) { minX = _top.min.x; maxX = _top.max.x; minZ = _top.min.z; maxZ = _top.max.z; }
 
             uint seed = TableSeed();
@@ -666,7 +869,7 @@ namespace SupplyBarrels
             int n = cols * rows;
             var rings = RingCounts(n);
             int ringCount = rings.Count;           // ring 0 is the centre (1 slot)
-            float outer = radius * 0.80f;          // outermost ring centres, leaving room for item size + jitter
+            float outer = radius * RoundOuterRing; // outermost ring centres, leaving room for item size + jitter
             float ringStep = ringCount > 1 ? outer / (ringCount - 1) : outer;
             spacing = Mathf.Max(0.05f, ringStep);
             int idx = 0;
@@ -684,7 +887,7 @@ namespace SupplyBarrels
                     zz += Signed(seed, idx, 2) * Jitter * spacing;
                     float dx = x - cx, dz = zz - cz;
                     float d = Mathf.Sqrt(dx * dx + dz * dz);
-                    float lim = radius * 0.84f;
+                    float lim = radius * RoundRingLimit;
                     if (d > lim && d > 1e-5f) { x = cx + dx * lim / d; zz = cz + dz * lim / d; }
                     result[idx] = new Slot { X = x, Z = zz };
                 }
@@ -716,6 +919,47 @@ namespace SupplyBarrels
                 rings.RemoveAt(rings.Count - 1);
             }
             return rings;
+        }
+
+        private static bool IsThinVeggieOrHerb(string prefabName, ItemDrop.ItemData it, Bounds natural)
+        {
+            string n = CleanPrefabName(prefabName) + " " + (it?.m_shared?.m_name ?? "");
+            var type = it?.m_shared != null ? it.m_shared.m_itemType : ItemDrop.ItemData.ItemType.None;
+            if (type == ItemDrop.ItemData.ItemType.Trophy || n.IndexOf("trophy", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            // Glazed carrots / carrot sticks are served dishes, handled as dishes before this is called.
+            return ContainsAny(n, ThinWords);
+        }
+
+        /// <summary>
+        /// Lowest point of a visual's meshes in the holder's local space, from the mesh vertices transformed directly
+        /// (after the final scale and rotation). Falls back to the renderer bounds if any mesh is not readable or skinned.
+        /// </summary>
+        private static float VisualBottomY(GameObject vis, Transform holder, Bounds fallback)
+        {
+            try
+            {
+                var toHolder = holder.worldToLocalMatrix;
+                float minY = float.PositiveInfinity;
+                bool any = false;
+                foreach (var mf in vis.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (mf == null || mf.sharedMesh == null) continue;
+                    var mr = mf.GetComponent<MeshRenderer>();
+                    if (mr != null && !mr.enabled) continue;
+                    if (!ActiveChain(mf.transform, vis.transform)) continue;
+                    if (!mf.sharedMesh.isReadable) return fallback.min.y;
+                    var m = toHolder * mf.transform.localToWorldMatrix;
+                    foreach (var v in mf.sharedMesh.vertices)
+                    {
+                        float vy = m.MultiplyPoint3x4(v).y;
+                        if (vy < minY) minY = vy;
+                        any = true;
+                    }
+                }
+                if (vis.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length > 0) return fallback.min.y;
+                return any ? minY : fallback.min.y;
+            }
+            catch (Exception) { return fallback.min.y; }
         }
 
         // ---- placement ----
@@ -776,10 +1020,18 @@ namespace SupplyBarrels
             {
                 scale = prevScale;
             }
+            // Tiny/thin veggies and herbs (carrots, dandelions, thistle, garlic, leeks, spices...) get a boost so they
+            // read clearly next to apples, cheese and bowls.
+            if (kind != Kind.Dish && IsThinVeggieOrHerb(prefab.name, it, natural))
+            {
+                scale *= ThinBoost;
+                float cap = cell * 1.1f;
+                if (foot * scale > cap && foot > 1e-4f) scale = cap / foot;
+            }
             scale *= mul;
 
             float itemFoot = Mathf.Max(foot * scale, 0.02f);
-            float spread = count >= 5 ? itemFoot * 0.62f : (count >= 2 ? itemFoot * 0.48f : 0f);
+            float spread = count >= 5 ? itemFoot * PileSpread : (count >= 2 ? itemFoot * ClusterSpread : 0f);
             float baseYaw = Signed(seed, index, 3) * 25f;
             float ringPhase = Hash01(seed, index, 4) * Mathf.PI * 2f;
 
@@ -823,7 +1075,7 @@ namespace SupplyBarrels
                     float radius = Mathf.Min(maxX - minX, maxZ - minZ) * 0.5f;
                     float dx = px - rcx, dz = pz - rcz;
                     float d = Mathf.Sqrt(dx * dx + dz * dz);
-                    float lim = Mathf.Max(0f, radius - half * 0.6f);
+                    float lim = Mathf.Max(0f, Mathf.Min(radius * RoundCopyLimit, radius - half * 0.6f));
                     if (d > lim && d > 1e-5f) { px = rcx + dx * lim / d; pz = rcz + dz * lim / d; }
                 }
 
@@ -835,9 +1087,10 @@ namespace SupplyBarrels
                 vis.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
                 vis.transform.localScale = vis.transform.localScale * scale;
                 if (!Visuals.TryGetLocalBounds(vis, toHolder, out var b)) { UnityEngine.Object.Destroy(vis); continue; }
+                float bottomY = VisualBottomY(vis, holder, b);
                 // small lift per copy in a pile avoids coplanar z-fighting without visible floating
-                float lift = k == 0 ? 0f : 0.002f * k;
-                vis.transform.localPosition += new Vector3(px - b.center.x, topY + lift - b.min.y, pz - b.center.z);
+                float lift = k == 0 ? 0f : CopyLift * k;
+                vis.transform.localPosition += new Vector3(px - b.center.x, topY + lift - bottomY, pz - b.center.z);
             }
         }
     }
