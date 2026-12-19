@@ -769,7 +769,9 @@ namespace SupplyBarrels
         /// </summary>
         private static void TryUpgradeFlatSources()
         {
-            foreach (var kv in rolledStacks)
+            // Snapshot first: BuildPile writes rolledStacks[def.Prefab] = def, and on Mono overwriting an existing key
+            // bumps the dictionary version, so iterating the live dictionary throws "Collection was modified".
+            foreach (var kv in new List<KeyValuePair<string, StackDef>>(rolledStacks))
             {
                 var def = kv.Value;
                 if (!stackSource.TryGetValue(def.Prefab, out var src) || src == "rug") continue;

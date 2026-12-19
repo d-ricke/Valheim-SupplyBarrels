@@ -286,8 +286,8 @@ namespace SupplyBarrels
         private const float MaxSurfaceDrop = 0.15f; // a sampled tabletop may sit at most this far below the mesh top (metres)
         // Natural-scale pass: nothing is ever shrunk to fit its slot. Every item renders at least at its natural
         // Valheim world scale (x the Visual Item Scale config); big items like logs or shields may cover much of the table.
-        private const float DishScale = 2.15f;       // bowls/plates/dishes: ~water-bucket footprint (1.5x looked small; 2.6x made ~0.75 m cauldrons)
-        private const float DishMaxDiameter = 0.55f; // bowls/plates/dishes: max horizontal diameter on the tabletop (metres)
+        private const float DishScale = 2.45f;       // bowls/plates/dishes: ~water-bucket footprint (1.5x/2.15x looked small; 2.6x made ~0.75 m cauldrons)
+        private const float DishMaxDiameter = 0.72f; // bowls/plates/dishes: max horizontal diameter on the tabletop (metres)
         private const float FoodMaxFootprint = 0.31f; // food (berries, medium/leafy foods, consumables): max displayed footprint (metres)
         // Calibration pass: the only shrinking allowed is the gentle dish/food footprint caps above, which tame
         // Valheim's oversized ground-pickup food meshes and bowls. Logs, shields, weapons, tools, trophies and
@@ -299,6 +299,7 @@ namespace SupplyBarrels
         private enum Kind { Small, Medium, Dish, Other }
 
         private static readonly List<BanquetTableVisuals> Live = new List<BanquetTableVisuals>();
+        private static readonly HashSet<string> DishScaleLogged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         private Container _container;
         private Inventory _inventory;
@@ -730,6 +731,36 @@ namespace SupplyBarrels
             n.IndexOf("kale_chips", StringComparison.OrdinalIgnoreCase) >= 0 ||
             n.IndexOf("kale chips", StringComparison.OrdinalIgnoreCase) >= 0;
 
+        // Long thin stem items shown as a gathered bouquet laid on the table (all stems fanned in one direction).
+        private static readonly string[] StemWords =
+        {
+            "dandelion", "thistle", "barley", "flax", "kale", "leek", "herb", "greens", "lettuce", "spinach", "parsley",
+            "basil", "mint", "sage", "rosemary", "thyme", "chive", "flower",
+        };
+        private const float BouquetFanHalfAngle = 24f;  // stems fan within +/- this many degrees of the bunch direction
+        private const float BouquetSideSpread = 0.16f;  // lateral stem spacing as a fraction of one stem's footprint
+        private const float BouquetAlongSpread = 0.10f; // lengthwise stagger of the outer stems, fraction of footprint
+        private const float GoldenAngle = 137.50776f;   // slot-to-slot yaw step: consecutive slots differ strongly
+        private const float RoundRadialJitter = 5f;     // round table: +/- degrees of organic jitter around the radial direction
+
+        /// <summary>Deterministic yaw in [0, 360) for a slot: golden-angle steps plus a table-seeded offset.</summary>
+        private static float SlotYaw(uint seed, int index)
+        {
+            float y = Hash01(seed, 0, 77) * 360f + index * GoldenAngle;
+            y %= 360f;
+            return y < 0f ? y + 360f : y;
+        }
+
+        private static bool IsStemBunch(string prefabName, ItemDrop.ItemData it)
+        {
+            string n = CleanPrefabName(prefabName) + " " + (it?.m_shared?.m_name ?? "");
+            if (IsKaleChips(n)) return false;
+            if (n.IndexOf("trophy", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            // Drinks made from stems (Barley Wine, Barley Wine base...) are bottles, not bouquets.
+            if (n.IndexOf("wine", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("mead", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            return ContainsAny(n, StemWords);
+        }
+
         private static bool IsLeafyBunch(string prefabName, ItemDrop.ItemData it)
         {
             string n = CleanPrefabName(prefabName) + " " + (it?.m_shared?.m_name ?? "");
@@ -760,7 +791,7 @@ namespace SupplyBarrels
         // Raw kale only: Kale Chips are a bowl and are excluded.
         private static readonly string[] NamedLayFlatWords =
         {
-            "turnip", "thistle", "dandelion", "kale", "carrot", "onion", "leek",
+            "turnip", "thistle", "dandelion", "kale", "carrot", "onion", "leek", "barley", "flax",
         };
 
         // Named lay-flat items whose prefabs may ALREADY lie flat (e.g. the Wood log model lies on its side): only
@@ -1133,10 +1164,17 @@ namespace SupplyBarrels
 
             Kind kind = Classify(it, prefab.name, natural);
             bool leafy = kind != Kind.Dish && IsLeafyBunch(prefab.name, it);
+            bool stem = kind != Kind.Dish && IsStemBunch(prefab.name, it);
             int count;
             if (leafy)
             {
                 // Dandelions, raw kale, thistle and leafy herbs: a bunch of 4-6 copies.
+                float h = Hash01(seed, index, 13);
+                count = h < 0.34f ? 4 : (h < 0.67f ? 5 : 6);
+            }
+            else if (stem)
+            {
+                // Stem items not in the leafy list (barley, flax, leek): a bouquet of 4-6 stems.
                 float h = Hash01(seed, index, 13);
                 count = h < 0.34f ? 4 : (h < 0.67f ? 5 : 6);
             }
@@ -1166,8 +1204,14 @@ namespace SupplyBarrels
             if (kind == Kind.Dish)
             {
                 // Bowls/plates/dishes: cap the final horizontal diameter so they never become cauldrons.
-                float diam = Mathf.Max(natural.size.x, natural.size.z) * scale;
+                float rawDiam = Mathf.Max(natural.size.x, natural.size.z);
+                float diam = rawDiam * scale;
                 if (diam > DishMaxDiameter) scale *= DishMaxDiameter / diam;
+                string dishKey = CleanPrefabName(prefab.name);
+                if (DishScaleLogged.Add(dishKey))
+                    Plugin.Log?.LogInfo($"Banquet dish scale: prefab={dishKey} rawDiameter={rawDiam:0.###} m " +
+                                        $"appliedScale={scale:0.###} (DishScale {DishScale}, cap {DishMaxDiameter} m, visual scale {mul:0.###}) " +
+                                        $"finalDiameter={rawDiam * scale:0.###} m");
             }
             else if (IsFoodForCap(it, kind, leafy))
             {
@@ -1179,13 +1223,47 @@ namespace SupplyBarrels
             float itemFoot = Mathf.Max(foot * scale, 0.02f);
             float spread = leafy ? itemFoot * LeafSpread
                          : count >= 5 ? itemFoot * PileSpread : (count >= 2 ? itemFoot * ClusterSpread : 0f);
-            float baseYaw = Signed(seed, index, 3) * 25f;
             float ringPhase = Hash01(seed, index, 4) * Mathf.PI * 2f;
+            // Slot-varied yaw across the full 0..360 degrees (golden-angle steps), so moving a single item such as wood,
+            // a sword or a shield to the next slot visibly changes its orientation.
+            float slotYaw = SlotYaw(seed, index);
+            float baseYaw = count == 1 ? slotYaw : slotYaw + Signed(seed, index, 3) * 25f;
+            // Round Banquet Table ("King Arthur" look): outside the centre slot, elongated single items and bouquets
+            // lie radially, with a few degrees of organic jitter. The direction is flipped 180 degrees so a weapon's
+            // handle faces the outer edge and its tip points inward toward the table centre.
+            bool radial = false;
+            if (_round && (count == 1 || stem))
+            {
+                float rcx = (minX + maxX) * 0.5f, rcz = (minZ + maxZ) * 0.5f;
+                float tx = rcx - x, tz = rcz - z;
+                if (index > 0 && Mathf.Sqrt(tx * tx + tz * tz) > 0.05f)
+                {
+                    radial = true;
+                    baseYaw = Mathf.Atan2(tx, tz) * Mathf.Rad2Deg + 180f + Signed(seed, index, 8) * RoundRadialJitter;
+                }
+            }
+            bool bouquet = stem && count >= 2;
+            // Long axis of the model in its own horizontal plane: used to align already-flat elongated models radially.
+            bool longAxisX = natural.size.x > natural.size.z;
 
             for (int k = 0; k < count; k++)
             {
                 float ox = 0f, oz = 0f;
-                if (count == 2)
+                float fanDeg = 0f;
+                if (bouquet)
+                {
+                    // Bouquet: stems side by side, slightly overlapping, all pointing the same way (fanned +/-24 degrees).
+                    float t = k / (float)(count - 1) * 2f - 1f;          // -1..1 across the bunch
+                    t += Signed(seed, index, 20 + k) * 0.08f;
+                    fanDeg = t * BouquetFanHalfAngle + Signed(seed, index, 30 + k) * 3f;
+                    float br = baseYaw * Mathf.Deg2Rad;
+                    float side = t * itemFoot * BouquetSideSpread;
+                    float along = -Mathf.Abs(t) * itemFoot * BouquetAlongSpread;
+                    // bunch direction (sin, cos); perpendicular (cos, -sin)
+                    ox = Mathf.Cos(br) * side + Mathf.Sin(br) * along;
+                    oz = -Mathf.Sin(br) * side + Mathf.Cos(br) * along;
+                }
+                else if (count == 2)
                 {
                     float a = ringPhase;
                     ox = Mathf.Cos(a) * spread; oz = Mathf.Sin(a) * spread;
@@ -1234,7 +1312,8 @@ namespace SupplyBarrels
                 if (vis == null) continue;
                 vis.name = "sb_banquet_visual";
                 vis.transform.localPosition = Vector3.zero;
-                float yaw = baseYaw + Signed(seed, index, 40 + k) * 40f;
+                float yaw = count == 1 ? baseYaw : baseYaw + Signed(seed, index, 40 + k) * 40f;
+                if (bouquet) yaw = baseYaw + fanDeg;
                 if (layFlat)
                 {
                     // Tip onto its side (90 degrees about X, or about Z for variety), then random yaw.
@@ -1242,11 +1321,21 @@ namespace SupplyBarrels
                     float tilt = mushroom
                         ? Mathf.Lerp(MushroomTiltMin, MushroomTiltMax, Hash01(seed, index, 90 + k))
                         : 90f;
-                    Quaternion tip = Hash01(seed, index, 60 + k) < 0.5f ? Quaternion.Euler(tilt, 0f, 0f) : Quaternion.Euler(0f, 0f, tilt);
-                    float flatYaw = baseYaw + Signed(seed, index, 40 + k) * 60f;
+                    bool tipAroundZ = Hash01(seed, index, 60 + k) >= 0.5f;
+                    // Bouquets and radially aligned round-table items always tip about X, which lays the model's
+                    // height (its long axis when standing) along local +Z, so the yaw aims that long axis.
+                    if (bouquet || (radial && count == 1)) tipAroundZ = false;
+                    Quaternion tip = tipAroundZ ? Quaternion.Euler(0f, 0f, tilt) : Quaternion.Euler(tilt, 0f, 0f);
+                    float flatYaw = count == 1 ? baseYaw : baseYaw + Signed(seed, index, 40 + k) * 60f;
+                    if (bouquet) flatYaw = baseYaw + fanDeg;
                     vis.transform.localRotation = Quaternion.Euler(0f, flatYaw, 0f) * tip;
                 }
-                else vis.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+                else
+                {
+                    // Already-flat elongated model aligned radially: if its long axis is local X, turn it 90 degrees.
+                    if (radial && count == 1 && longAxisX) yaw += 90f;
+                    vis.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+                }
                 vis.transform.localScale = vis.transform.localScale * scale;
                 if (!Visuals.TryGetLocalBounds(vis, toHolder, out var b)) { UnityEngine.Object.Destroy(vis); continue; }
                 float bottomY = VisualBottomY(vis, holder, b);
