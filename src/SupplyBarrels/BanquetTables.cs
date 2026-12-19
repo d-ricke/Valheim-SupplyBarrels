@@ -281,12 +281,19 @@ namespace SupplyBarrels
         private const float RoundCopyLimit = 0.93f; // round table: no displayed copy reaches past this fraction of the radius
         private const float ClusterSpread = 0.29f;  // 2-3 item clusters: copy offset as a fraction of one copy's footprint (was 0.48)
         private const float PileSpread = 0.55f;     // 5-6 item piles: ring radius as a fraction of one copy's footprint (was 0.62)
-        private const float ThinBoost = 1.4f;       // tiny/thin veggies and herbs are drawn this much larger
+        private const float ThinBoost = 1.0f;       // tiny/thin veggies and herbs: no boost (1.0x is plenty at natural scale)
         private const float CopyLift = 0.001f;      // lift per extra copy in a pile, to avoid coplanar z-fighting (was 0.002)
         private const float MaxSurfaceDrop = 0.15f; // a sampled tabletop may sit at most this far below the mesh top (metres)
-        private const float CellFill = 0.82f;       // previous per-item footprint as a fraction of its slot cell (bowls are 2x this)
-        private const float MinFill = 0.45f;        // tiny items are scaled up to at least this fraction of the cell
-        private const float MaxItemHeight = 0.45f;
+        // Natural-scale pass: nothing is ever shrunk to fit its slot. Every item renders at least at its natural
+        // Valheim world scale (x the Visual Item Scale config); big items like logs or shields may cover much of the table.
+        private const float DishScale = 2.15f;       // bowls/plates/dishes: ~water-bucket footprint (1.5x looked small; 2.6x made ~0.75 m cauldrons)
+        private const float DishMaxDiameter = 0.55f; // bowls/plates/dishes: max horizontal diameter on the tabletop (metres)
+        private const float FoodMaxFootprint = 0.31f; // food (berries, medium/leafy foods, consumables): max displayed footprint (metres)
+        // Calibration pass: the only shrinking allowed is the gentle dish/food footprint caps above, which tame
+        // Valheim's oversized ground-pickup food meshes and bowls. Logs, shields, weapons, tools, trophies and
+        // other non-food items are never shrunk.
+        private const float LeafSpread = 0.42f;     // leafy bunches (dandelion, kale...): spread radius as a fraction of one copy's footprint
+        private const float TallSkinnyRatio = 1.6f; // height > this x the larger horizontal size => tall and skinny, laid on its side
         private const float Jitter = 0.10f;         // +/- this fraction of the slot spacing, deterministic per table + slot
 
         private enum Kind { Small, Medium, Dish, Other }
@@ -685,6 +692,8 @@ namespace SupplyBarrels
         private static readonly string[] ExtraDishWords =
         {
             "pizza", "pancake", "yogurt", "yoghurt", "mashed", "sandwich", "omlette", "buoyant", "noodles",
+            // Valheim 1.0 Deep North: Kale Chips (prefab KaleChips) are served in a small wooden bowl; Raw Kale Chips too.
+            "kalechips", "kale_chips", "kale chips",
         };
 
         /// <summary>
@@ -705,10 +714,151 @@ namespace SupplyBarrels
             "spaghetti", "spaghetti_meatballs", "tomato_sandwich",
             // BoneAppetit bowls / plates / served dishes
             "rk_broth", "rk_fishstew", "rk_porridge", "rk_butter", "rk_glazedcarrots", "rk_pizza", "rk_porkrind",
-            "rk_omlette", "rk_pancake", "rk_candiedturnip", "rk_carrotsticks", "rk_birthday",
+            "rk_omlette", "rk_pancake", "rk_carrotsticks", "rk_birthday",
         };
 
         // Tiny or thin vegetables and herbs that looked small and flat next to apples, cheese and bowls.
+        // Leafy greens, herbs and flowers shown as a loose bunch of 3-6 copies. Raw Kale only: Kale Chips are a bowl (dish).
+        private static readonly string[] LeafyWords =
+        {
+            "dandelion", "kale", "thistle", "herb", "greens", "lettuce", "spinach", "parsley", "basil", "mint", "sage",
+            "rosemary", "thyme", "chive", "flower",
+        };
+
+        private static bool IsKaleChips(string n) =>
+            n.IndexOf("kalechips", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            n.IndexOf("kale_chips", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            n.IndexOf("kale chips", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        private static bool IsLeafyBunch(string prefabName, ItemDrop.ItemData it)
+        {
+            string n = CleanPrefabName(prefabName) + " " + (it?.m_shared?.m_name ?? "");
+            if (IsKaleChips(n)) return false;
+            if (n.IndexOf("trophy", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            return ContainsAny(n, LeafyWords);
+        }
+
+        // ---- orientation: lay tall/long items on their side ----
+
+        // Never laid flat: bowls/plates/dishes and anything served in them, drinks and containers, trophies, round/compact foods.
+        private static readonly string[] NeverFlatWords =
+        {
+            "bowl", "plate", "platter", "dish", "soup", "stew", "pie", "cake", "mug", "tankard", "mead", "potion", "bottle",
+            "cup", "barrel", "chest", "trophy", "apple", "berry", "berries", "egg", "cheese", "bread",
+            "chips", "porridge", "salad", "yogurt", "buoyant",
+        };
+
+        // Always laid flat (when they stand taller than they are wide): logs, sticks, roots, long foods, bones.
+        private static readonly string[] AlwaysFlatWords =
+        {
+            "wood", "log", "finewood", "corewood", "roundlog", "elderbark", "yggdrasil", "stick", "branch", "bone", "antler",
+            "turnip", "carrot", "onion", "leek", "fish", "serpent", "sausage", "skewer", "kabob",
+        };
+
+        // Explicitly named lay-flat items: ALWAYS tipped 90 degrees onto their side, even when their bounds are not
+        // taller than they are wide (turnip leaves, thistle/dandelion/kale sprigs made the old guard keep them upright).
+        // Raw kale only: Kale Chips are a bowl and are excluded.
+        private static readonly string[] NamedLayFlatWords =
+        {
+            "turnip", "thistle", "dandelion", "kale", "carrot", "onion", "leek",
+        };
+
+        // Named lay-flat items whose prefabs may ALREADY lie flat (e.g. the Wood log model lies on its side): only
+        // tipped 90 degrees when the model actually stands taller than its horizontal length, otherwise left as-is
+        // so an already-flat log is never stood upright into a vertical monolith.
+        private static readonly string[] GuardedLayFlatWords =
+        {
+            "wood", "log", "finewood", "corewood", "roundlog", "elderbark", "stick", "branch", "bone", "antler",
+            "fish", "sausage", "skewer", "kabob",
+        };
+
+        // Mushrooms (vanilla mushrooms, Magecap, Jotun Puffs...): tipped onto their side with a per-copy tilt so a
+        // cluster looks naturally tumbled instead of standing like planted toadstools. Only tipped when the model
+        // actually stands taller than it is wide, so a mushroom model that already lies flat is not stood upright.
+        private static readonly string[] MushroomWords =
+        {
+            "mushroom", "magecap", "jotunpuff", "jotun_puff", "jotun puff", "puff",
+        };
+        private const float MushroomTiltMin = 70f;  // degrees from upright
+        private const float MushroomTiltMax = 90f;
+
+        private static bool IsMushroom(string prefabName, ItemDrop.ItemData it)
+        {
+            string n = CleanPrefabName(prefabName) + " " + (it?.m_shared?.m_name ?? "");
+            if (IsKaleChips(n)) return false;
+            if (n.IndexOf("trophy", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            return ContainsAny(n, MushroomWords);
+        }
+
+        /// <summary>Candied Turnips are single candied roots, shown as a 2-3 item medium cluster (not a served dish).</summary>
+        private static bool IsCandiedTurnip(string prefabName, ItemDrop.ItemData it)
+        {
+            string n = CleanPrefabName(prefabName) + " " + (it?.m_shared?.m_name ?? "");
+            return n.IndexOf("candiedturnip", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("candied_turnip", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("candied turnip", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool IsNamedLayFlat(string n)
+        {
+            if (IsKaleChips(n)) return false;
+            return ContainsAny(n, NamedLayFlatWords);
+        }
+
+        private static bool IsGuardedLayFlat(string n)
+        {
+            if (IsKaleChips(n)) return false;
+            return ContainsAny(n, GuardedLayFlatWords);
+        }
+
+        /// <summary>
+        /// True if this item should lie on its side on the table instead of standing upright. Explicitly named lay-flat
+        /// items (turnips, thistle, dandelions, raw kale, logs, carrots...) are always tipped over. Other items are only
+        /// tipped when they actually stand tall (natural height greater than their larger horizontal size), so models
+        /// that are already flat are left alone.
+        /// </summary>
+        private static bool ShouldLayFlat(string prefabName, Kind category, ItemDrop.ItemData it, Bounds rawBounds)
+        {
+            float horiz = Mathf.Max(rawBounds.size.x, rawBounds.size.z);
+            string n = CleanPrefabName(prefabName) + " " + (it?.m_shared?.m_name ?? "");
+            var type = it?.m_shared != null ? it.m_shared.m_itemType : ItemDrop.ItemData.ItemType.None;
+
+            bool trophy = type == ItemDrop.ItemData.ItemType.Trophy || n.IndexOf("trophy", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (trophy) return false;
+            // Skewers/kabobs are long even when classed as a served dish.
+            bool skewer = n.IndexOf("skewer", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("kabob", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool served = !skewer && (category == Kind.Dish || ContainsAny(n, NeverFlatWords));
+            // Named lay-flat items: always tip (bypass the taller-than-wide guard; leafy bunches included), unless served.
+            if (!served && IsNamedLayFlat(n)) return true;
+            // Logs, wood, sticks, bones, fish, sausages, skewers...: tip only if the prefab stands taller than it is long.
+            if (!served && IsGuardedLayFlat(n) && rawBounds.size.y > horiz) return true;
+            // Mushrooms: tip if they stand taller than they are wide (unless served, e.g. a mushroom dish).
+            if (!served && IsMushroom(prefabName, it)) return rawBounds.size.y > horiz;
+
+            if (!(rawBounds.size.y > horiz)) return false;          // already lying flat / wider than tall
+            if (served) return false;
+
+            if (ContainsAny(n, AlwaysFlatWords)) return true;
+            bool weaponOrTool = type == ItemDrop.ItemData.ItemType.OneHandedWeapon || type == ItemDrop.ItemData.ItemType.TwoHandedWeapon
+                || type == ItemDrop.ItemData.ItemType.TwoHandedWeaponLeft || type == ItemDrop.ItemData.ItemType.Bow
+                || type == ItemDrop.ItemData.ItemType.Tool || type == ItemDrop.ItemData.ItemType.Torch
+                || type == ItemDrop.ItemData.ItemType.Attach_Atgeir;
+            if (weaponOrTool) return true;
+            // General geometry heuristic: tall and skinny.
+            return rawBounds.size.y > TallSkinnyRatio * horiz;
+        }
+
+        /// <summary>Food whose displayed footprint is gently capped: berry/medium/leafy categories or consumables (never dishes, gear or trophies).</summary>
+        private static bool IsFoodForCap(ItemDrop.ItemData it, Kind kind, bool leafy)
+        {
+            if (kind == Kind.Dish) return false;
+            if (kind == Kind.Small || kind == Kind.Medium || leafy) return true;
+            var type = it?.m_shared != null ? it.m_shared.m_itemType : ItemDrop.ItemData.ItemType.None;
+            if (type != ItemDrop.ItemData.ItemType.Consumable) return false;
+            string n = it?.m_shared?.m_name ?? "";
+            return n.IndexOf("trophy", StringComparison.OrdinalIgnoreCase) < 0;
+        }
+
         private static readonly string[] ThinWords =
         {
             "carrot", "dandelion", "thistle", "herb", "spice", "leek", "garlic", "chive", "parsley", "sage", "mint",
@@ -739,6 +889,7 @@ namespace SupplyBarrels
                 || type == ItemDrop.ItemData.ItemType.Tool || type == ItemDrop.ItemData.ItemType.Torch
                 || type == ItemDrop.ItemData.ItemType.Utility || type == ItemDrop.ItemData.ItemType.Attach_Atgeir;
 
+            if (!gear && IsCandiedTurnip(prefabName, it)) return Kind.Medium;
             if (!gear && ModdedDishPrefabs.Contains(CleanPrefabName(prefabName))) return Kind.Dish;
             if (!gear && (ContainsAny(n, DishWords) || ContainsAny(n, ExtraDishWords))) return Kind.Dish;
 
@@ -981,57 +1132,53 @@ namespace SupplyBarrels
             UnityEngine.Object.DestroyImmediate(probe);
 
             Kind kind = Classify(it, prefab.name, natural);
+            bool leafy = kind != Kind.Dish && IsLeafyBunch(prefab.name, it);
             int count;
-            switch (kind)
+            if (leafy)
+            {
+                // Dandelions, raw kale, thistle and leafy herbs: a bunch of 4-6 copies.
+                float h = Hash01(seed, index, 13);
+                count = h < 0.34f ? 4 : (h < 0.67f ? 5 : 6);
+            }
+            else switch (kind)
             {
                 case Kind.Small: count = Hash01(seed, index, 11) < 0.5f ? 5 : 6; break;
                 case Kind.Medium: count = Hash01(seed, index, 12) < 0.5f ? 2 : 3; break;
                 default: count = 1; break;
             }
 
+            bool layFlat = ShouldLayFlat(prefab.name, kind, it, natural);
+            bool mushroom = layFlat && kind != Kind.Dish && IsMushroom(prefab.name, it);
+            // Footprint of one copy as displayed: a tipped-over item's longest horizontal extent is its height.
             float foot = Mathf.Max(natural.size.x, natural.size.z);
-            float prevTarget = Mathf.Max(0.05f, cell * CellFill);
+            if (layFlat) foot = Mathf.Max(foot, natural.size.y);
 
-            // Previous per-item scale (the old single-item fit), used as the reference for the 2x dishes.
-            float prevScale = 1f;
-            if (foot > prevTarget) prevScale = prevTarget / foot;
-            else if (foot > 1e-4f && foot < cell * MinFill) prevScale = (cell * MinFill) / foot;
-            if (natural.size.y * prevScale > MaxItemHeight && natural.size.y > 1e-4f) prevScale = MaxItemHeight / natural.size.y;
-
+            // Never shrink an item to fit its slot (Derek: "don't scale anything down"). The only exceptions are the
+            // gentle absolute footprint caps for dishes and food below; non-food items stay at natural 1.0x scale.
             float scale;
-            if (kind == Kind.Dish)
-            {
-                scale = prevScale * 2f;
-                // Don't swallow neighbouring slots: limit the footprint to ~1.7 slot spacings.
-                float maxFoot = cell * 1.7f;
-                if (foot * scale > maxFoot && foot > 1e-4f) scale = maxFoot / foot;
-                if (natural.size.y * scale > MaxItemHeight * 1.6f && natural.size.y > 1e-4f) scale = MaxItemHeight * 1.6f / natural.size.y;
-            }
-            else if (count > 1)
-            {
-                // Each copy in a cluster is a bit smaller than a lone item so the pile fits its slot.
-                float each = kind == Kind.Small ? cell * 0.42f : cell * 0.62f;
-                scale = foot > 1e-4f ? each / foot : 1f;
-                // keep tiny meshes from becoming invisible and huge meshes from dominating
-                scale = Mathf.Clamp(scale, 0.35f, 3f);
-                if (natural.size.y * scale > MaxItemHeight && natural.size.y > 1e-4f) scale = MaxItemHeight / natural.size.y;
-            }
-            else
-            {
-                scale = prevScale;
-            }
-            // Tiny/thin veggies and herbs (carrots, dandelions, thistle, garlic, leeks, spices...) get a boost so they
-            // read clearly next to apples, cheese and bowls.
-            if (kind != Kind.Dish && IsThinVeggieOrHerb(prefab.name, it, natural))
-            {
-                scale *= ThinBoost;
-                float cap = cell * 1.1f;
-                if (foot * scale > cap && foot > 1e-4f) scale = cap / foot;
-            }
+            if (kind == Kind.Dish) scale = DishScale;          // bowls/plates/dishes incl. soups, stews, Kale Chips
+            else scale = 1f;                                   // everything else at its natural Valheim world scale
+            // Tiny/thin veggies and herbs: ThinBoost is 1.0 (no boost needed at natural scale).
+            if (kind != Kind.Dish && (leafy || IsThinVeggieOrHerb(prefab.name, it, natural))) scale *= ThinBoost;
+            scale = Mathf.Max(scale, 1f);
             scale *= mul;
 
+            if (kind == Kind.Dish)
+            {
+                // Bowls/plates/dishes: cap the final horizontal diameter so they never become cauldrons.
+                float diam = Mathf.Max(natural.size.x, natural.size.z) * scale;
+                if (diam > DishMaxDiameter) scale *= DishMaxDiameter / diam;
+            }
+            else if (IsFoodForCap(it, kind, leafy))
+            {
+                // Food (berries, medium foods, leafy bunches, consumables): tame oversized ground-pickup meshes.
+                float fp = foot * scale;
+                if (fp > FoodMaxFootprint) scale *= FoodMaxFootprint / fp;
+            }
+
             float itemFoot = Mathf.Max(foot * scale, 0.02f);
-            float spread = count >= 5 ? itemFoot * PileSpread : (count >= 2 ? itemFoot * ClusterSpread : 0f);
+            float spread = leafy ? itemFoot * LeafSpread
+                         : count >= 5 ? itemFoot * PileSpread : (count >= 2 ? itemFoot * ClusterSpread : 0f);
             float baseYaw = Signed(seed, index, 3) * 25f;
             float ringPhase = Hash01(seed, index, 4) * Mathf.PI * 2f;
 
@@ -1066,8 +1213,12 @@ namespace SupplyBarrels
                 float half = itemFoot * 0.5f;
                 if (!_round)
                 {
-                    px = Mathf.Clamp(px, minX + half * 0.6f, maxX - half * 0.6f);
-                    pz = Mathf.Clamp(pz, minZ + half * 0.6f, maxZ - half * 0.6f);
+                    // Natural-size items (logs, shields...) can be wider than the tabletop; then just centre them
+                    // instead of clamping (Clamp throws when its min exceeds its max).
+                    float loX = minX + half * 0.6f, hiX = maxX - half * 0.6f;
+                    float loZ = minZ + half * 0.6f, hiZ = maxZ - half * 0.6f;
+                    px = loX <= hiX ? Mathf.Clamp(px, loX, hiX) : (minX + maxX) * 0.5f;
+                    pz = loZ <= hiZ ? Mathf.Clamp(pz, loZ, hiZ) : (minZ + maxZ) * 0.5f;
                 }
                 else
                 {
@@ -1084,7 +1235,18 @@ namespace SupplyBarrels
                 vis.name = "sb_banquet_visual";
                 vis.transform.localPosition = Vector3.zero;
                 float yaw = baseYaw + Signed(seed, index, 40 + k) * 40f;
-                vis.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+                if (layFlat)
+                {
+                    // Tip onto its side (90 degrees about X, or about Z for variety), then random yaw.
+                    // Mushrooms: per-copy tilt of 70-90 degrees so a cluster looks naturally tumbled.
+                    float tilt = mushroom
+                        ? Mathf.Lerp(MushroomTiltMin, MushroomTiltMax, Hash01(seed, index, 90 + k))
+                        : 90f;
+                    Quaternion tip = Hash01(seed, index, 60 + k) < 0.5f ? Quaternion.Euler(tilt, 0f, 0f) : Quaternion.Euler(0f, 0f, tilt);
+                    float flatYaw = baseYaw + Signed(seed, index, 40 + k) * 60f;
+                    vis.transform.localRotation = Quaternion.Euler(0f, flatYaw, 0f) * tip;
+                }
+                else vis.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
                 vis.transform.localScale = vis.transform.localScale * scale;
                 if (!Visuals.TryGetLocalBounds(vis, toHolder, out var b)) { UnityEngine.Object.Destroy(vis); continue; }
                 float bottomY = VisualBottomY(vis, holder, b);
