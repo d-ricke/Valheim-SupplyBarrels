@@ -78,7 +78,7 @@ namespace SupplyBarrels
     {
         public const string PluginGuid = "com.daeth.supplybarrels";
         public const string PluginName = "SupplyBarrels";
-        public const string PluginVersion = "0.0.8";
+        public const string PluginVersion = "0.0.9";
         public const string Category = "Supply Barrels";
         internal const string OdinFoodBarrelsGuid = "gravebear.odinsfoodbarrels";
         internal const string OdinCarrotBarrel = "OH_Carrots";
@@ -170,7 +170,7 @@ namespace SupplyBarrels
             ShowVisualItems.SettingChanged += (_, __) => { Safe(PotionShelfDisplay.RefreshAll, "Show Items On Top"); Safe(BanquetTableVisuals.RefreshAll, "Show Items On Top"); };
             VisualScale.SettingChanged += (_, __) => { Safe(PotionShelfDisplay.RefreshAll, "Visual Item Scale"); Safe(BanquetTableVisuals.RefreshAll, "Visual Item Scale"); };
             FreeBanquetBuilds = Config.Bind("General", "Free Banquet Table Builds (Testing)", true,
-                new ConfigDescription("Testing only: when true, all four Banquet Tables are free to build and need no crafting station, so they are available in the Hammer from the start. Set to false to restore each table's normal Crafting Costs and crafting station (Workbench or Stonecutter)."));
+                new ConfigDescription("Testing only: when true, all four Banquet Tables and the Stone Round Table are free to build and need no crafting station, so they are available in the Hammer from the start. Set to false to restore each table's normal Crafting Costs and crafting station (Workbench or Stonecutter)."));
             FreeBanquetBuilds.SettingChanged += (_, __) => Safe(ApplyFreeBanquetBuilds, "Free Banquet Table Builds (Testing)");
 
             // Carry over the old global size settings (Container Width / Container Height) as the default
@@ -216,7 +216,9 @@ namespace SupplyBarrels
                 // Material stacks are not containers: no Allowed Items and no [Container Sizes] entry.
                 if (!def.IsMaterialStack)
                 rt.AllowedItems = Config.Bind(sec, "Allowed Items", def.IsPotionShelf || def.IsBanquetTable ? PotionShelf.AutoAllowed : def.Item,
-                    new ConfigDescription(def.IsBanquetTable
+                    new ConfigDescription(def.Prefab == StoneRoundTable.Prefab
+                        ? $"{sec}: always weapons only (swords, axes, maces, knives, spears, polearms, bows, crossbows, staves). \"auto\" = any weapon; a comma-separated list of item prefab names limits it further to those weapons."
+                        : def.IsBanquetTable
                         ? $"{sec}: \"auto\" = any item (food, meads, trophies, materials, anything). Or a comma-separated list of item prefab names to limit the table to those items."
                         : def.IsPotionShelf
                         ? $"{sec}: comma-separated item prefab names allowed. \"auto\" = all Mead* potions (not MeadBase* fermenter bases) plus BarleyWine; detected at load and written here so it can be edited."
@@ -251,6 +253,7 @@ namespace SupplyBarrels
             }
 
             MigrateBanquetSizes();
+            MigrateStoneRoundTableSize();
         }
 
         /// <summary>
@@ -279,6 +282,30 @@ namespace SupplyBarrels
                 done.Value = 2;
             }
             catch (Exception e) { Log?.LogWarning($"SupplyBarrels: banquet size update skipped: {e.Message}"); }
+        }
+
+        /// <summary>
+        /// One-time move of a Stone Round Table slot grid saved by the first Stone Round Table build (8x4) to the new
+        /// default (4x3, 12 slots). Only a size that still equals the old 8x4 default is changed; custom sizes are kept.
+        /// </summary>
+        private void MigrateStoneRoundTableSize()
+        {
+            try
+            {
+                var done = Config.Bind("General", "Stone Round Table Layout Version", 1,
+                    new ConfigDescription("Internal: tracks the one-time Stone Round Table slot-grid update. Leave as is.", null,
+                        new ConfigurationManagerAttributes { Browsable = false }));
+                if (done.Value >= 2) return;
+                if (BarrelsByPrefab.TryGetValue(StoneRoundTable.Prefab, out var rt) && rt.Columns != null && rt.Rows != null
+                    && rt.Columns.Value == 8 && rt.Rows.Value == 4)
+                {
+                    Log?.LogInfo($"Stone Round Table: slot grid 8x4 updated to {rt.Def.DefaultColumns}x{rt.Def.DefaultRows}.");
+                    rt.Columns.Value = rt.Def.DefaultColumns;
+                    rt.Rows.Value = rt.Def.DefaultRows;
+                }
+                done.Value = 2;
+            }
+            catch (Exception e) { Log?.LogWarning($"SupplyBarrels: Stone Round Table size update skipped: {e.Message}"); }
         }
 
         private static void Safe(Action action, string what)

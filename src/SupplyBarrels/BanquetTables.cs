@@ -48,6 +48,10 @@ namespace SupplyBarrels
             new BanquetTableDef { Prefab = "sb_banquet_table_blackmarble", DisplayName = "Black Marble Banquet Table", BasePrefab = "piece_blackmarble_table",
                 Columns = 6, Rows = 4, Round = false, DefaultCosts = "BlackMarble:6:True,Copper:3:True", Station = CraftingStations.Stonecutter,
                 Description = "A black marble banquet table for serving. Holds 24 items (6x4) and shows them on the tabletop in a loose spread." },
+            // Stone Round Table: piece_table_round scaled to 1.30x radius, stone material, weapons only, count-based radial display.
+            new BanquetTableDef { Prefab = StoneRoundTable.Prefab, DisplayName = "Stone Round Table", BasePrefab = "piece_table_round",
+                Columns = 4, Rows = 3, Round = true, DefaultCosts = "Stone:20:True,Iron:4:True", Station = CraftingStations.Stonecutter,
+                Description = "A grand carved stone round table that displays stored weapons radially. Weapons only." },
         };
 
         // Slot grids of the first banquet-table build. A saved config that still has exactly these is moved to the new defaults once.
@@ -76,6 +80,8 @@ namespace SupplyBarrels
         public static bool Allowed(BarrelRuntime rt, ItemDrop.ItemData item)
         {
             if (item == null) return true;
+            // Stone Round Table: weapons only (in addition to any Allowed Items list).
+            if (rt?.Def != null && rt.Def.Prefab == StoneRoundTable.Prefab && !StoneRoundTable.IsWeapon(item)) return false;
             Plugin.RefreshAllowed(rt);
             if (rt.AllowedSet == null || rt.AllowedSet.Count == 0) return true;
             var name = BarrelLookup.ItemPrefabName(item);
@@ -122,6 +128,7 @@ namespace SupplyBarrels
         {
             var def = DefOf(rt);
             if (def == null) return false;
+            bool stone = def.Prefab == StoneRoundTable.Prefab;
             GameObject basePrefab = FindPrefabAsset(def.BasePrefab, true);
             if (basePrefab == null)
             {
@@ -159,6 +166,13 @@ namespace SupplyBarrels
             container.m_defaultItems = new DropTable();
             container.m_autoDestroyEmpty = false;
 
+            if (stone)
+            {
+                try { StoneRoundTable.ScaleRadius(clone); }
+                catch (Exception e) { Plugin.Log?.LogWarning($"Stone Round Table: scaling failed: {e.Message}"); }
+                StoneRoundTable.ApplyStoneMaterial(clone);
+            }
+
             var piece = clone.GetComponent<Piece>();
             if (piece != null)
             {
@@ -171,6 +185,7 @@ namespace SupplyBarrels
             catch (Exception e) { Plugin.Log?.LogWarning($"{def.DisplayName}: display setup failed: {e.Message}"); }
 
             Sprite icon = BarrelIcons.Render(clone, def.DisplayName);
+            if (stone && icon != null) icon = StoneRoundTable.TintIcon(icon);
             if (icon == null && piece != null) icon = piece.m_icon;
             if (icon != null && piece != null) piece.m_icon = icon;
 
@@ -311,6 +326,7 @@ namespace SupplyBarrels
         private Bounds _top;          // table bounds in the table root's local space
         private bool _round;
         private float _surfaceY;     // height of the flat tabletop surface in the table root's local space
+        private bool _stone;         // Stone Round Table: count-based radial weapon display
 
         public static void PreparePrefab(GameObject clone)
         {
@@ -416,6 +432,7 @@ namespace SupplyBarrels
             var rt = BarrelLookup.ForContainer(_container);
             var def = BanquetTables.DefOf(rt);
             _round = def != null && def.Round;
+            _stone = def != null && def.Prefab == StoneRoundTable.Prefab;
 
             // Measure only the table itself: temporarily ignore our display holder.
             var holder = Holder();
@@ -962,7 +979,17 @@ namespace SupplyBarrels
                 foreach (var it in _inventory.GetAllItems()) if (it != null) stacks.Add(it);
 
             string sig = mul.ToString("0.###") + "|" + cols + "x" + rows + "|" +
-                         string.Join(",", stacks.Select(s => s.m_gridPos.x + ":" + s.m_gridPos.y + ":" + (BarrelLookup.ItemPrefabName(s) ?? "?")));
+                         string.Join(",", stacks.Select(s => s.m_gridPos.x + ":" + s.m_gridPos.y + ":" + (BarrelLookup.ItemPrefabName(s) ?? "?")
+                                                             + (_stone ? "#" + s.m_stack : "")));
+            if (_stone)
+            {
+                if (sig == _signature) return;
+                if (!Measure()) return;
+                _signature = sig;
+                Clear(holder);
+                RefreshStone(stacks, holder, mul);
+                return;
+            }
             if (sig == _signature) return;
             if (!Measure()) return;
             _signature = sig;
@@ -1342,6 +1369,151 @@ namespace SupplyBarrels
                 // small lift per copy in a pile avoids coplanar z-fighting without visible floating
                 float lift = k == 0 ? 0f : CopyLift * k;
                 vis.transform.localPosition += new Vector3(px - b.center.x, topY + lift - bottomY, pz - b.center.z);
+            }
+        }
+
+        // ---- Stone Round Table: count-based radial weapon display ----
+
+        private const float StoneRadialJitter = 3.5f;    // +/- degrees of organic jitter around the radial direction
+        private const float StoneRimMargin = 0.06f;      // outer weapon ends stay this far inside the tabletop edge (metres)
+
+        private sealed class StoneWeapon
+        {
+            public ItemDrop.ItemData Item;
+            public GameObject Prefab;
+            public Bounds Natural;
+            public bool LayFlat;
+            public bool LongAxisX;
+            public float Length;     // horizontal length along its long axis once laid flat (metres)
+            public float Width;      // horizontal width across it (metres)
+        }
+
+        /// <summary>
+        /// Stone Round Table display: every stored weapon entry is expanded by its stack size (a stacking mod may merge
+        /// several swords into one slot), capped at MaxWeapons (12). All weapons go on a single outer ring, evenly spaced
+        /// around 360 degrees from a table-seeded offset.
+        /// Each weapon lies flat, radially, handle toward the rim and tip toward the centre (the verified
+        /// Round Banquet Table orientation: Atan2(toCentre) + 180), with +/-3.5 degrees jitter, at 1.0x scale.
+        /// </summary>
+        private void RefreshStone(List<ItemDrop.ItemData> stacks, Transform holder, float mul)
+        {
+            if (stacks.Count == 0) return;
+            var weapons = new List<StoneWeapon>();
+            int total = 0;
+            var toHolder = holder.worldToLocalMatrix;
+            foreach (var it in stacks)
+            {
+                int n = Mathf.Max(1, it.m_stack);
+                total += n;
+                var prefab = it.m_dropPrefab;
+                if (prefab == null && ObjectDB.instance != null)
+                    prefab = ObjectDB.instance.GetItemPrefab(BarrelLookup.ItemPrefabName(it) ?? "");
+                if (prefab == null) continue;
+                for (int k = 0; k < n && weapons.Count < StoneRoundTable.MaxWeapons; k++)
+                    weapons.Add(new StoneWeapon { Item = it, Prefab = prefab });
+                if (weapons.Count >= StoneRoundTable.MaxWeapons && total > StoneRoundTable.MaxWeapons) break;
+            }
+            if (total > StoneRoundTable.MaxWeapons)
+                Plugin.Log?.LogInfo($"Stone Round Table holds {total} weapons; showing the first {StoneRoundTable.MaxWeapons}.");
+            if (weapons.Count == 0) return;
+
+            // Measure each weapon model once.
+            var measured = new Dictionary<GameObject, StoneWeapon>();
+            foreach (var w in weapons)
+            {
+                if (measured.TryGetValue(w.Prefab, out var m))
+                {
+                    w.Natural = m.Natural; w.LayFlat = m.LayFlat; w.LongAxisX = m.LongAxisX; w.Length = m.Length; w.Width = m.Width;
+                    continue;
+                }
+                try
+                {
+                    var probe = Visuals.MakeVisual(w.Prefab, holder);
+                    if (probe == null) { w.Prefab = null; continue; }
+                    probe.transform.localPosition = Vector3.zero;
+                    probe.transform.localRotation = Quaternion.identity;
+                    bool ok = Visuals.TryGetLocalBounds(probe, toHolder, out var natural);
+                    UnityEngine.Object.DestroyImmediate(probe);
+                    if (!ok) { w.Prefab = null; continue; }
+                    Kind kind = Classify(w.Item, w.Prefab.name, natural);
+                    w.Natural = natural;
+                    w.LayFlat = ShouldLayFlat(w.Prefab.name, kind, w.Item, natural);
+                    w.LongAxisX = natural.size.x > natural.size.z;
+                    float sx = natural.size.x, sz = natural.size.z;
+                    if (w.LayFlat)
+                    {
+                        // tipped 90 degrees about X: the standing height becomes the horizontal length along Z
+                        w.Length = Mathf.Max(natural.size.y, sx, sz);
+                        w.Width = Mathf.Max(sx, Mathf.Min(sz, natural.size.y));
+                    }
+                    else
+                    {
+                        w.Length = Mathf.Max(sx, sz);
+                        w.Width = Mathf.Min(sx, sz);
+                    }
+                    w.Length *= mul; w.Width *= mul;
+                    measured[w.Prefab] = w;
+                }
+                catch (Exception e) { Plugin.Log?.LogWarning($"Stone Round Table: could not measure weapon: {e.Message}"); w.Prefab = null; }
+            }
+            weapons.RemoveAll(w => w.Prefab == null);
+            int count = weapons.Count;
+            if (count == 0) return;
+
+            float topY = _surfaceY;
+            float cx = (_top.min.x + _top.max.x) * 0.5f, cz = (_top.min.z + _top.max.z) * 0.5f;
+            float radius = Mathf.Min(_top.size.x, _top.size.z) * 0.5f;
+            uint seed = TableSeed();
+
+            // Single outer ring: outer ends near the rim (6 cm inside the edge). Long weapons may reach past the centre.
+            int outerN = Mathf.Min(count, StoneRoundTable.MaxWeapons);
+            float outerEnd = radius - StoneRimMargin;
+            var outer = weapons.GetRange(0, outerN);
+            float phase = Hash01(seed, 2000, 5) * Mathf.PI * 2f;
+            PlaceStoneRing(outer, holder, cx, cz, topY, outerEnd, outerN, phase, seed, 0, mul);
+        }
+
+        private void PlaceStoneRing(List<StoneWeapon> ring, Transform holder, float cx, float cz, float topY, float outerEnd,
+                                    int ringCount, float phase, uint seed, int indexOffset, float mul)
+        {
+            var toHolder = holder.worldToLocalMatrix;
+            for (int i = 0; i < ring.Count; i++)
+            {
+                var w = ring[i];
+                int index = indexOffset + i;
+                try
+                {
+                    float a = phase + i * Mathf.PI * 2f / Mathf.Max(1, ringCount);
+                    // outward unit direction
+                    float ox = Mathf.Cos(a), oz = Mathf.Sin(a);
+                    // Centre the weapon so its outer end (handle) sits at outerEnd, unless it is so long that its
+                    // inner end would run far past the centre; keep at least the handle near the rim.
+                    float dist = outerEnd - w.Length * 0.5f;
+
+                    var vis = Visuals.MakeVisual(w.Prefab, holder);
+                    if (vis == null) continue;
+                    vis.name = "sb_stone_weapon_visual";
+                    vis.transform.localPosition = Vector3.zero;
+
+                    // Same radial orientation as the Round Banquet Table (180-degree corrected): the direction from the
+                    // weapon toward the centre is (-ox, -oz).
+                    float baseYaw = Mathf.Atan2(-ox, -oz) * Mathf.Rad2Deg + 180f + Signed(seed, index, 8) * StoneRadialJitter;
+                    if (w.LayFlat)
+                    {
+                        vis.transform.localRotation = Quaternion.Euler(0f, baseYaw, 0f) * Quaternion.Euler(90f, 0f, 0f);
+                    }
+                    else
+                    {
+                        float yaw = baseYaw + (w.LongAxisX ? 90f : 0f);
+                        vis.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+                    }
+                    vis.transform.localScale = vis.transform.localScale * mul;
+                    if (!Visuals.TryGetLocalBounds(vis, toHolder, out var b)) { UnityEngine.Object.Destroy(vis); continue; }
+                    float bottomY = VisualBottomY(vis, holder, b);
+                    float px = cx + ox * dist, pz = cz + oz * dist;
+                    vis.transform.localPosition += new Vector3(px - b.center.x, topY - bottomY, pz - b.center.z);
+                }
+                catch (Exception e) { Plugin.Log?.LogWarning($"Stone Round Table: could not show weapon: {e.Message}"); }
             }
         }
     }

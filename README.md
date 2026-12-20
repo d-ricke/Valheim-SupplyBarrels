@@ -59,6 +59,16 @@ To make the table look abundant, berries and other tiny items are shown as a clu
 
 Any item can be placed on a banquet table: food, meads, mugs, trophies, materials or anything else. Items already saved on a table are never removed when it loads.
 
+## Stone Round Table
+
+| Table | Prefab | Based on | Slots | Build cost | Station |
+|---|---|---|---|---|---|
+| Stone Round Table | `sb_stone_round_table` | Round table, scaled to 1.30x radius (same height) | 4x3 (12) | 20 Stone + 4 Iron | Stonecutter |
+
+The Stone Round Table is a stone-textured copy of the Round Banquet Table with a 30% larger radius. It only accepts weapons (one-handed weapons, two-handed weapons, two-handed left-hand weapons and bows); anything else is refused with "Stone Round Table only accepts weapons". Items already saved on it are never removed when it loads.
+
+Its display counts weapons, not slots: every stored stack is expanded by its stack size, so six swords merged into one slot by a stacking mod show as six separate swords. Up to 12 weapons are shown, all spaced evenly on a single outer ring. Every weapon lies flat and points radially, with its handle toward the rim and its tip toward the centre, plus or minus 3.5 degrees of jitter, at normal size. The display redraws when a stack size changes. While `Free Banquet Table Builds (Testing)` is true, it is free to build like the other banquet tables.
+
 ## Hide, Fur and Leather Stacks
 
 | Stack | Prefab | Build cost | Station |

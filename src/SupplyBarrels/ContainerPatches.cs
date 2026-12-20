@@ -243,7 +243,9 @@ namespace SupplyBarrels
                 string itemName = item.m_shared?.m_name ?? "";
                 if (Localization.instance != null) itemName = Localization.instance.Localize(itemName);
                 // Valheim 1.0: MessageHud.ShowMessage(MessageType type, string text, int amount = 0, Sprite icon = null, bool showDespiteHiddenHUD = false, bool log = true)
-                string text = rt.Def.IsBanquetTable
+                string text = rt.Def.Prefab == StoneRoundTable.Prefab
+                    ? $"{rt.Def.DisplayName} only accepts weapons"
+                    : rt.Def.IsBanquetTable
                     ? $"{itemName} cannot be placed on the {rt.Def.DisplayName}"
                     : $"{itemName} cannot be stored in the {rt.Def.DisplayName}";
                 hud.ShowMessage(MessageHud.MessageType.Center, text);
