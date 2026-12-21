@@ -1,6 +1,6 @@
 {
   "name": "SupplyBarrels",
-  "version_number": "0.0.9",
+  "version_number": "0.0.10",
   "website_url": "",
   "description": "Adds 23 openable storage barrels for Valharvest produce (including rice) and vanilla substances (resin, greydwarf eyes, bone fragments, coal, tar, bronze and iron nails and more), each restricted to its own item, a wall-mounted Potion Shelf that shows the potions stored in it, and 12 vanilla-style 50-item stacks for hides, furs, leather and serpent scales, and 4 Banquet Tables (regular, round, long and black marble) with slots sized to the tabletop that accept any item and show it on the tabletop in a loose, abundant spread.",
   "dependencies": [

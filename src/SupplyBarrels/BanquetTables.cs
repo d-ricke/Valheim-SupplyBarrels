@@ -1267,6 +1267,7 @@ namespace SupplyBarrels
                 {
                     radial = true;
                     baseYaw = Mathf.Atan2(tx, tz) * Mathf.Rad2Deg + 180f + Signed(seed, index, 8) * RoundRadialJitter;
+                    if (count == 1) baseYaw += ExtraRadialYaw(prefab.name, layFlat, natural.size.x > natural.size.z);
                 }
             }
             bool bouquet = stem && count >= 2;
@@ -1372,6 +1373,35 @@ namespace SupplyBarrels
             }
         }
 
+        // ---- Radial tables: axes laid sideways ----
+        // Axes (stone axe, flint axe, bronze/iron/black metal axes, Battleaxe, ...) have a head that sticks out sideways,
+        // so their bounding box does not reliably show which way the handle runs; on the radial tables they can end up
+        // lying along the rim. Deterministic fix: turn axes +90 degrees (clockwise as viewed from above) so the handle
+        // faces the outer edge. Pickaxes are excluded.
+
+        private static readonly HashSet<string> StoneRingLogged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        private static bool IsAxePrefab(string prefabName)
+        {
+            string n = prefabName ?? "";
+            return n.IndexOf("axe", StringComparison.OrdinalIgnoreCase) >= 0
+                && n.IndexOf("pickaxe", StringComparison.OrdinalIgnoreCase) < 0;
+        }
+
+        /// <summary>
+        /// Extra yaw for axes on the radial tables so that the TOTAL extra yaw (this value plus the +90 degrees the
+        /// already-flat branch adds when longAxisX) is 180 degrees.
+        /// Log evidence: AxeEarly (layFlat=False, longAxisX=True) got 90 + 90 = 180 and was correct (handle at rim, head
+        /// inward). AxeWood (layFlat=False, longAxisX=False) got only 90 and lay 90 degrees counter-clockwise of inward.
+        /// So: already-flat and longAxisX -> 90 (total 180); already-flat and not longAxisX -> 180; laid-flat -> 180.
+        /// </summary>
+        private static float ExtraRadialYaw(string prefabName, bool layFlat, bool longAxisX)
+        {
+            if (!IsAxePrefab(prefabName)) return 0f;
+            if (!layFlat && longAxisX) return 90f;
+            return 180f;
+        }
+
         // ---- Stone Round Table: count-based radial weapon display ----
 
         private const float StoneRadialJitter = 3.5f;    // +/- degrees of organic jitter around the radial direction
@@ -1389,103 +1419,148 @@ namespace SupplyBarrels
         }
 
         /// <summary>
-        /// Stone Round Table display: every stored weapon entry is expanded by its stack size (a stacking mod may merge
-        /// several swords into one slot), capped at MaxWeapons (12). All weapons go on a single outer ring, evenly spaced
-        /// around 360 degrees from a table-seeded offset.
+        /// Stone Round Table display: 1-to-1 grid-to-dial mapping. Dial position p corresponds to container slot
+        /// p (row-major: slot = gridPos.y * width + gridPos.x). Dial position 0 is at 12 o'clock (+Z), then 1 o'clock,
+        /// 2 o'clock, ... clockwise, every 30 degrees; the 12 positions are fixed.
+        /// Pass 1: each stored item puts ONE copy on the dial position of its own slot.
+        /// Pass 2: stacked duplicates (m_stack > 1, e.g. merged by a stacking mod) spill their extra copies clockwise
+        /// into the next empty dial positions, in slot order.
+        /// An empty grid slot therefore stays empty on the table unless a stacked duplicate spills into it.
         /// Each weapon lies flat, radially, handle toward the rim and tip toward the centre (the verified
         /// Round Banquet Table orientation: Atan2(toCentre) + 180), with +/-3.5 degrees jitter, at 1.0x scale.
         /// </summary>
         private void RefreshStone(List<ItemDrop.ItemData> stacks, Transform holder, float mul)
         {
             if (stacks.Count == 0) return;
-            var weapons = new List<StoneWeapon>();
-            int total = 0;
+            int maxDial = StoneRoundTable.MaxWeapons;
+            var dial = new StoneWeapon[maxDial];
             var toHolder = holder.worldToLocalMatrix;
-            foreach (var it in stacks)
+            int stoneCols = _inventory != null ? Mathf.Max(1, _inventory.GetWidth()) : 4;
+            var ordered = new List<ItemDrop.ItemData>(stacks);
+            ordered.Sort((x, y) => (x.m_gridPos.y * stoneCols + x.m_gridPos.x).CompareTo(y.m_gridPos.y * stoneCols + y.m_gridPos.x));
+
+            // Measure each weapon model once.
+            var measured = new Dictionary<GameObject, StoneWeapon>();
+            var entries = new List<KeyValuePair<int, StoneWeapon>>(); // slot -> measured template
+            int total = 0;
+            foreach (var it in ordered)
             {
-                int n = Mathf.Max(1, it.m_stack);
-                total += n;
+                int slot = it.m_gridPos.y * stoneCols + it.m_gridPos.x;
+                total += Mathf.Max(1, it.m_stack);
                 var prefab = it.m_dropPrefab;
                 if (prefab == null && ObjectDB.instance != null)
                     prefab = ObjectDB.instance.GetItemPrefab(BarrelLookup.ItemPrefabName(it) ?? "");
                 if (prefab == null) continue;
-                for (int k = 0; k < n && weapons.Count < StoneRoundTable.MaxWeapons; k++)
-                    weapons.Add(new StoneWeapon { Item = it, Prefab = prefab });
-                if (weapons.Count >= StoneRoundTable.MaxWeapons && total > StoneRoundTable.MaxWeapons) break;
+                StoneWeapon t;
+                if (!measured.TryGetValue(prefab, out t))
+                {
+                    t = MeasureStoneWeapon(it, prefab, holder, toHolder, mul);
+                    measured[prefab] = t; // may be null (unmeasurable)
+                }
+                if (t == null) continue;
+                entries.Add(new KeyValuePair<int, StoneWeapon>(slot, new StoneWeapon
+                {
+                    Item = it, Prefab = prefab, Natural = t.Natural, LayFlat = t.LayFlat, LongAxisX = t.LongAxisX,
+                    Length = t.Length, Width = t.Width,
+                }));
             }
-            if (total > StoneRoundTable.MaxWeapons)
-                Plugin.Log?.LogInfo($"Stone Round Table holds {total} weapons; showing the first {StoneRoundTable.MaxWeapons}.");
-            if (weapons.Count == 0) return;
 
-            // Measure each weapon model once.
-            var measured = new Dictionary<GameObject, StoneWeapon>();
-            foreach (var w in weapons)
+            int filled = 0;
+            // Pass 1: primary copy goes on the dial position of its own grid slot.
+            foreach (var e in entries)
             {
-                if (measured.TryGetValue(w.Prefab, out var m))
-                {
-                    w.Natural = m.Natural; w.LayFlat = m.LayFlat; w.LongAxisX = m.LongAxisX; w.Length = m.Length; w.Width = m.Width;
-                    continue;
-                }
-                try
-                {
-                    var probe = Visuals.MakeVisual(w.Prefab, holder);
-                    if (probe == null) { w.Prefab = null; continue; }
-                    probe.transform.localPosition = Vector3.zero;
-                    probe.transform.localRotation = Quaternion.identity;
-                    bool ok = Visuals.TryGetLocalBounds(probe, toHolder, out var natural);
-                    UnityEngine.Object.DestroyImmediate(probe);
-                    if (!ok) { w.Prefab = null; continue; }
-                    Kind kind = Classify(w.Item, w.Prefab.name, natural);
-                    w.Natural = natural;
-                    w.LayFlat = ShouldLayFlat(w.Prefab.name, kind, w.Item, natural);
-                    w.LongAxisX = natural.size.x > natural.size.z;
-                    float sx = natural.size.x, sz = natural.size.z;
-                    if (w.LayFlat)
-                    {
-                        // tipped 90 degrees about X: the standing height becomes the horizontal length along Z
-                        w.Length = Mathf.Max(natural.size.y, sx, sz);
-                        w.Width = Mathf.Max(sx, Mathf.Min(sz, natural.size.y));
-                    }
-                    else
-                    {
-                        w.Length = Mathf.Max(sx, sz);
-                        w.Width = Mathf.Min(sx, sz);
-                    }
-                    w.Length *= mul; w.Width *= mul;
-                    measured[w.Prefab] = w;
-                }
-                catch (Exception e) { Plugin.Log?.LogWarning($"Stone Round Table: could not measure weapon: {e.Message}"); w.Prefab = null; }
+                int slot = e.Key;
+                if (slot < 0 || slot >= maxDial) continue;
+                if (dial[slot] == null) { dial[slot] = e.Value; filled++; }
             }
-            weapons.RemoveAll(w => w.Prefab == null);
-            int count = weapons.Count;
-            if (count == 0) return;
+            // Pass 2: extra copies from stacked duplicates spill clockwise into the next empty dial positions.
+            foreach (var e in entries)
+            {
+                int slot = e.Key;
+                if (slot < 0 || slot >= maxDial) continue;
+                int extra = Mathf.Max(1, e.Value.Item.m_stack) - 1;
+                for (int k = 0; k < extra && filled < maxDial; k++)
+                {
+                    for (int step = 1; step < maxDial; step++)
+                    {
+                        int p = (slot + step) % maxDial;
+                        if (dial[p] != null) continue;
+                        var src = e.Value;
+                        dial[p] = new StoneWeapon
+                        {
+                            Item = src.Item, Prefab = src.Prefab, Natural = src.Natural, LayFlat = src.LayFlat,
+                            LongAxisX = src.LongAxisX, Length = src.Length, Width = src.Width,
+                        };
+                        filled++;
+                        break;
+                    }
+                }
+            }
+            if (total > filled)
+                Plugin.Log?.LogInfo($"Stone Round Table holds {total} weapons; showing {filled} (max {maxDial}).");
+            if (filled == 0) return;
 
             float topY = _surfaceY;
             float cx = (_top.min.x + _top.max.x) * 0.5f, cz = (_top.min.z + _top.max.z) * 0.5f;
             float radius = Mathf.Min(_top.size.x, _top.size.z) * 0.5f;
             uint seed = TableSeed();
 
-            // Single outer ring: outer ends near the rim (6 cm inside the edge). Long weapons may reach past the centre.
-            int outerN = Mathf.Min(count, StoneRoundTable.MaxWeapons);
+            // Fixed clock-face dial: outer ends near the rim (6 cm inside the edge). Long weapons may reach past the centre.
+            // Always 12 positions (every 30 degrees); empty dial positions are simply left empty.
             float outerEnd = radius - StoneRimMargin;
-            var outer = weapons.GetRange(0, outerN);
-            float phase = Hash01(seed, 2000, 5) * Mathf.PI * 2f;
-            PlaceStoneRing(outer, holder, cx, cz, topY, outerEnd, outerN, phase, seed, 0, mul);
+            PlaceStoneRing(dial, holder, cx, cz, topY, outerEnd, seed, 0, mul);
         }
 
-        private void PlaceStoneRing(List<StoneWeapon> ring, Transform holder, float cx, float cz, float topY, float outerEnd,
-                                    int ringCount, float phase, uint seed, int indexOffset, float mul)
+        /// <summary>Measures one weapon model (natural bounds, lay-flat decision, long axis, displayed length/width).</summary>
+        private StoneWeapon MeasureStoneWeapon(ItemDrop.ItemData it, GameObject prefab, Transform holder, Matrix4x4 toHolder, float mul)
+        {
+            try
+            {
+                var probe = Visuals.MakeVisual(prefab, holder);
+                if (probe == null) return null;
+                probe.transform.localPosition = Vector3.zero;
+                probe.transform.localRotation = Quaternion.identity;
+                bool ok = Visuals.TryGetLocalBounds(probe, toHolder, out var natural);
+                UnityEngine.Object.DestroyImmediate(probe);
+                if (!ok) return null;
+                var w = new StoneWeapon { Item = it, Prefab = prefab, Natural = natural };
+                Kind kind = Classify(it, prefab.name, natural);
+                w.LayFlat = ShouldLayFlat(prefab.name, kind, it, natural);
+                w.LongAxisX = natural.size.x > natural.size.z;
+                float sx = natural.size.x, sz = natural.size.z;
+                if (w.LayFlat)
+                {
+                    // tipped 90 degrees about X: the standing height becomes the horizontal length along Z
+                    w.Length = Mathf.Max(natural.size.y, sx, sz);
+                    w.Width = Mathf.Max(sx, Mathf.Min(sz, natural.size.y));
+                }
+                else
+                {
+                    w.Length = Mathf.Max(sx, sz);
+                    w.Width = Mathf.Min(sx, sz);
+                }
+                w.Length *= mul; w.Width *= mul;
+                return w;
+            }
+            catch (Exception e) { Plugin.Log?.LogWarning($"Stone Round Table: could not measure weapon: {e.Message}"); return null; }
+        }
+
+        private void PlaceStoneRing(StoneWeapon[] ring, Transform holder, float cx, float cz, float topY, float outerEnd,
+                                    uint seed, int indexOffset, float mul)
         {
             var toHolder = holder.worldToLocalMatrix;
-            for (int i = 0; i < ring.Count; i++)
+            for (int i = 0; i < ring.Length; i++)
             {
                 var w = ring[i];
+                if (w == null) continue; // empty grid slot (not filled by a stacked duplicate): leave this clock position empty
                 int index = indexOffset + i;
                 try
                 {
-                    float a = phase + i * Mathf.PI * 2f / Mathf.Max(1, ringCount);
+                    // Fixed clock face: position i is at i * 30 degrees clockwise from 12 o'clock (+Z).
+                    // ox = sin, oz = cos -> i=0 (0,+1) 12 o'clock, i=3 (+1,0) 3 o'clock, i=6 (0,-1) 6, i=9 (-1,0) 9.
+                    float a = index * (Mathf.PI * 2f / StoneRoundTable.MaxWeapons);
                     // outward unit direction
-                    float ox = Mathf.Cos(a), oz = Mathf.Sin(a);
+                    float ox = Mathf.Sin(a), oz = Mathf.Cos(a);
                     // Centre the weapon so its outer end (handle) sits at outerEnd, unless it is so long that its
                     // inner end would run far past the centre; keep at least the handle near the rim.
                     float dist = outerEnd - w.Length * 0.5f;
@@ -1498,6 +1573,16 @@ namespace SupplyBarrels
                     // Same radial orientation as the Round Banquet Table (180-degree corrected): the direction from the
                     // weapon toward the centre is (-ox, -oz).
                     float baseYaw = Mathf.Atan2(-ox, -oz) * Mathf.Rad2Deg + 180f + Signed(seed, index, 8) * StoneRadialJitter;
+                    float extraYaw = ExtraRadialYaw(w.Prefab.name, w.LayFlat, w.LongAxisX);
+                    baseYaw += extraYaw;
+                    string stoneKey = CleanPrefabName(w.Prefab.name);
+                    if (StoneRingLogged.Add(stoneKey))
+                    {
+                        float axisYaw = w.LayFlat ? 0f : (w.LongAxisX ? 90f : 0f);
+                        Plugin.Log?.LogInfo($"Stone Round Table weapon: prefab={stoneKey} natural.size={w.Natural.size} " +
+                                            $"layFlat={w.LayFlat} longAxisX={w.LongAxisX} extraYaw={extraYaw:0.#} " +
+                                            $"totalYawOffset={extraYaw + axisYaw:0.#}");
+                    }
                     if (w.LayFlat)
                     {
                         vis.transform.localRotation = Quaternion.Euler(0f, baseYaw, 0f) * Quaternion.Euler(90f, 0f, 0f);
