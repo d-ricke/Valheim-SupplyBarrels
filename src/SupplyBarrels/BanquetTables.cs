@@ -1395,9 +1395,16 @@ namespace SupplyBarrels
         /// inward). AxeWood (layFlat=False, longAxisX=False) got only 90 and lay 90 degrees counter-clockwise of inward.
         /// So: already-flat and longAxisX -> 90 (total 180); already-flat and not longAxisX -> 180; laid-flat -> 180.
         /// </summary>
+        private static bool IsSpearPrefab(string prefabName)
+        {
+            return (prefabName ?? "").IndexOf("spear", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         private static float ExtraRadialYaw(string prefabName, bool layFlat, bool longAxisX)
         {
-            if (!IsAxePrefab(prefabName)) return 0f;
+            // Axes and spears: total extra yaw 180 (this value plus the +90 the already-flat branch adds for longAxisX).
+            // Evidence: SpearWood (layFlat=False, longAxisX=False, total 0) lay point-outward / butt-inward, backwards.
+            if (!IsAxePrefab(prefabName) && !IsSpearPrefab(prefabName)) return 0f;
             if (!layFlat && longAxisX) return 90f;
             return 180f;
         }
@@ -1406,6 +1413,9 @@ namespace SupplyBarrels
 
         private const float StoneRadialJitter = 3.5f;    // +/- degrees of organic jitter around the radial direction
         private const float StoneRimMargin = 0.06f;      // outer weapon ends stay this far inside the tabletop edge (metres)
+        private const float StoneTipClearance = 0.12f;   // long weapons: inward tip ideally stops this far from the table centre (metres)
+        private const float StoneMaxButtOverhang = 0.25f; // long weapons: butt end extends at most this far past the table rim (metres)
+        private static readonly HashSet<string> StonePlacementLogged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         private sealed class StoneWeapon
         {
@@ -1466,35 +1476,59 @@ namespace SupplyBarrels
             }
 
             int filled = 0;
-            // Pass 1: primary copy goes on the dial position of its own grid slot.
+            // Every stored copy, expanded by m_stack, in slot order.
+            var copies = new List<KeyValuePair<int, StoneWeapon>>();
             foreach (var e in entries)
+                for (int c = 0; c < Mathf.Max(1, e.Value.Item.m_stack); c++)
+                    copies.Add(e);
+
+            var overflow = new List<KeyValuePair<int, StoneWeapon>>(); // copies whose own dial position is unusable
+            var overflowWhy = new List<string>();
+            // Pass 1: the first copy of each grid slot goes on the dial position of that slot.
+            var claimed = new HashSet<int>();
+            foreach (var e in copies)
             {
                 int slot = e.Key;
-                if (slot < 0 || slot >= maxDial) continue;
-                if (dial[slot] == null) { dial[slot] = e.Value; filled++; }
+                if (slot < 0 || slot >= maxDial) { overflow.Add(e); overflowWhy.Add($"slot {slot} outside 0-{maxDial - 1}"); continue; }
+                if (claimed.Contains(slot) || dial[slot] != null) { overflow.Add(e); overflowWhy.Add("stacked duplicate"); continue; }
+                claimed.Add(slot);
+                dial[slot] = e.Value; filled++;
             }
-            // Pass 2: extra copies from stacked duplicates spill clockwise into the next empty dial positions.
-            foreach (var e in entries)
+            // Pass 2: stacked duplicates (extra m_stack copies, or extra items sharing a slot) spill clockwise from
+            // their own slot into the next empty dial position. Copies whose slot is outside the dial take the lowest
+            // free dial position.
+            for (int o = 0; o < overflow.Count && filled < maxDial; o++)
             {
-                int slot = e.Key;
-                if (slot < 0 || slot >= maxDial) continue;
-                int extra = Mathf.Max(1, e.Value.Item.m_stack) - 1;
-                for (int k = 0; k < extra && filled < maxDial; k++)
+                int slot = overflow[o].Key;
+                bool valid = slot >= 0 && slot < maxDial;
+                int placed = -1;
+                for (int step = valid ? 1 : 0; step < maxDial; step++)
                 {
-                    for (int step = 1; step < maxDial; step++)
+                    int p = valid ? (slot + step) % maxDial : step;
+                    if (dial[p] != null) continue;
+                    var src = overflow[o].Value;
+                    dial[p] = new StoneWeapon
                     {
-                        int p = (slot + step) % maxDial;
-                        if (dial[p] != null) continue;
-                        var src = e.Value;
-                        dial[p] = new StoneWeapon
-                        {
-                            Item = src.Item, Prefab = src.Prefab, Natural = src.Natural, LayFlat = src.LayFlat,
-                            LongAxisX = src.LongAxisX, Length = src.Length, Width = src.Width,
-                        };
-                        filled++;
-                        break;
-                    }
+                        Item = src.Item, Prefab = src.Prefab, Natural = src.Natural, LayFlat = src.LayFlat,
+                        LongAxisX = src.LongAxisX, Length = src.Length, Width = src.Width,
+                    };
+                    filled++; placed = p;
+                    break;
                 }
+                var it = overflow[o].Value.Item;
+                Plugin.Log?.LogInfo($"Stone Round Table: extra {CleanPrefabName(overflow[o].Value.Prefab.name)} from grid ({it.m_gridPos.x},{it.m_gridPos.y}) " +
+                                    $"stack {it.m_stack} ({overflowWhy[o]}; grid {stoneCols} wide) " +
+                                    (placed >= 0 ? $"shown at dial position {placed}." : "not shown: dial full."));
+            }
+            foreach (var it in ordered)
+            {
+                var prefab = it.m_dropPrefab;
+                if (prefab == null && ObjectDB.instance != null)
+                    prefab = ObjectDB.instance.GetItemPrefab(BarrelLookup.ItemPrefabName(it) ?? "");
+                StoneWeapon t;
+                if (prefab == null || (measured.TryGetValue(prefab, out t) && t == null))
+                    Plugin.Log?.LogInfo($"Stone Round Table: {BarrelLookup.ItemPrefabName(it) ?? "?"} at grid ({it.m_gridPos.x},{it.m_gridPos.y}) " +
+                                        (prefab == null ? "has no item prefab" : "could not be measured") + "; not shown.");
             }
             if (total > filled)
                 Plugin.Log?.LogInfo($"Stone Round Table holds {total} weapons; showing {filled} (max {maxDial}).");
@@ -1508,7 +1542,7 @@ namespace SupplyBarrels
             // Fixed clock-face dial: outer ends near the rim (6 cm inside the edge). Long weapons may reach past the centre.
             // Always 12 positions (every 30 degrees); empty dial positions are simply left empty.
             float outerEnd = radius - StoneRimMargin;
-            PlaceStoneRing(dial, holder, cx, cz, topY, outerEnd, seed, 0, mul);
+            PlaceStoneRing(dial, holder, cx, cz, topY, outerEnd, radius, seed, 0, mul);
         }
 
         /// <summary>Measures one weapon model (natural bounds, lay-flat decision, long axis, displayed length/width).</summary>
@@ -1546,7 +1580,7 @@ namespace SupplyBarrels
         }
 
         private void PlaceStoneRing(StoneWeapon[] ring, Transform holder, float cx, float cz, float topY, float outerEnd,
-                                    uint seed, int indexOffset, float mul)
+                                    float radius, uint seed, int indexOffset, float mul)
         {
             var toHolder = holder.worldToLocalMatrix;
             for (int i = 0; i < ring.Length; i++)
@@ -1564,6 +1598,7 @@ namespace SupplyBarrels
                     // Centre the weapon so its outer end (handle) sits at outerEnd, unless it is so long that its
                     // inner end would run far past the centre; keep at least the handle near the rim.
                     float dist = outerEnd - w.Length * 0.5f;
+                    float scaledLen = w.Length;
 
                     var vis = Visuals.MakeVisual(w.Prefab, holder);
                     if (vis == null) continue;
@@ -1594,6 +1629,32 @@ namespace SupplyBarrels
                     }
                     vis.transform.localScale = vis.transform.localScale * mul;
                     if (!Visuals.TryGetLocalBounds(vis, toHolder, out var b)) { UnityEngine.Object.Destroy(vis); continue; }
+                    // Radial half-length of the displayed weapon, from its post-rotation bounds projected onto the
+                    // outward direction. Placement puts b.center (the bounds midpoint) at dist, so the two ends are at
+                    // dist -/+ halfLen: the bounds centre is the midpoint of the mesh extents, no pivot offset remains.
+                    float halfLen = Mathf.Abs(ox) * b.extents.x + Mathf.Abs(oz) * b.extents.z;
+                    scaledLen = halfLen * 2f;
+                    // Long weapons (e.g. spears) whose inward tip would come within StoneTipClearance of the centre:
+                    // push the centre outward so the tip stops StoneTipClearance from the centre, but cap the shift so
+                    // the butt end extends at most StoneMaxButtOverhang past the rim (Derek's choice: full-size spear,
+                    // butt ~0.25 m off the rim, point may cross the centre). Never pulled inward below its ring
+                    // position unless that position already puts the butt beyond the cap. Scale is never changed.
+                    float ringR = dist;
+                    if (dist - halfLen < StoneTipClearance)
+                    {
+                        float maxButt = radius + StoneMaxButtOverhang;
+                        float capped = maxButt - halfLen;
+                        if (ringR + halfLen > maxButt)
+                            dist = capped;
+                        else
+                            dist = Mathf.Max(ringR, Mathf.Min(StoneTipClearance + halfLen, capped));
+                    }
+                    float tipRadius = dist - halfLen;
+                    float buttRadius = dist + halfLen;
+                    if (StonePlacementLogged.Add(stoneKey))
+                        Plugin.Log?.LogInfo($"Stone Round Table placement: prefab={stoneKey} tableRadius={radius:0.###} r={dist:0.###} " +
+                                            $"scaledLen={scaledLen:0.###} tipRadius={tipRadius:0.###} buttRadius={buttRadius:0.###} " +
+                                            $"buttOverhang={buttRadius - radius:0.###} scaleMul={mul:0.###}");
                     float bottomY = VisualBottomY(vis, holder, b);
                     float px = cx + ox * dist, pz = cz + oz * dist;
                     vis.transform.localPosition += new Vector3(px - b.center.x, topY - bottomY, pz - b.center.z);
