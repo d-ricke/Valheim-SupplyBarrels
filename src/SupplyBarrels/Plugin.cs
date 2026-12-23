@@ -78,7 +78,7 @@ namespace SupplyBarrels
     {
         public const string PluginGuid = "com.daeth.supplybarrels";
         public const string PluginName = "SupplyBarrels";
-        public const string PluginVersion = "0.0.12";
+        public const string PluginVersion = "0.0.13";
         public const string Category = "Supply Barrels";
         internal const string OdinFoodBarrelsGuid = "gravebear.odinsfoodbarrels";
         internal const string OdinCarrotBarrel = "OH_Carrots";
@@ -169,7 +169,7 @@ namespace SupplyBarrels
                 new ConfigDescription("Multiplier for the size of the items shown in the barrels.", new AcceptableValueRange<float>(0.2f, 3f)));
             ShowVisualItems.SettingChanged += (_, __) => { Safe(PotionShelfDisplay.RefreshAll, "Show Items On Top"); Safe(BanquetTableVisuals.RefreshAll, "Show Items On Top"); };
             VisualScale.SettingChanged += (_, __) => { Safe(PotionShelfDisplay.RefreshAll, "Visual Item Scale"); Safe(BanquetTableVisuals.RefreshAll, "Visual Item Scale"); };
-            FreeBanquetBuilds = Config.Bind("General", "Free Banquet Table Builds (Testing)", true,
+            FreeBanquetBuilds = Config.Bind("General", "Free Banquet Table Builds (Testing)", false,
                 new ConfigDescription("Testing only: when true, all four Banquet Tables and the Stone Round Table are free to build and need no crafting station, so they are available in the Hammer from the start. Set to false to restore each table's normal Crafting Costs and crafting station (Workbench or Stonecutter)."));
             FreeBanquetBuilds.SettingChanged += (_, __) => Safe(ApplyFreeBanquetBuilds, "Free Banquet Table Builds (Testing)");
 
@@ -254,6 +254,7 @@ namespace SupplyBarrels
 
             MigrateBanquetSizes();
             MigrateStoneRoundTableSize();
+            MigrateStoneRoundTableCosts();
         }
 
         /// <summary>
@@ -282,6 +283,29 @@ namespace SupplyBarrels
                 done.Value = 2;
             }
             catch (Exception e) { Log?.LogWarning($"SupplyBarrels: banquet size update skipped: {e.Message}"); }
+        }
+
+        /// <summary>
+        /// One-time move of a Stone Round Table Crafting Costs saved by earlier builds (Stone:20 + Iron:4) to the new
+        /// default (Stone:25, Stonecutter). Only a cost string that still equals the old default is changed; custom costs are kept.
+        /// </summary>
+        private void MigrateStoneRoundTableCosts()
+        {
+            try
+            {
+                var done = Config.Bind("General", "Stone Round Table Cost Version", 1,
+                    new ConfigDescription("Internal: tracks the one-time Stone Round Table build-cost update. Leave as is.", null,
+                        new ConfigurationManagerAttributes { Browsable = false }));
+                if (done.Value >= 2) return;
+                if (BarrelsByPrefab.TryGetValue(StoneRoundTable.Prefab, out var rt) && rt.CraftingCosts != null
+                    && (rt.CraftingCosts.Value ?? "").Replace(" ", "") == "Stone:20:True,Iron:4:True")
+                {
+                    Log?.LogInfo($"Stone Round Table: Crafting Costs '{rt.CraftingCosts.Value}' updated to '{rt.Def.DefaultCosts}'.");
+                    rt.CraftingCosts.Value = rt.Def.DefaultCosts;
+                }
+                done.Value = 2;
+            }
+            catch (Exception e) { Log?.LogWarning($"SupplyBarrels: Stone Round Table cost update skipped: {e.Message}"); }
         }
 
         /// <summary>

@@ -50,7 +50,7 @@ namespace SupplyBarrels
                 Description = "A black marble banquet table for serving. Holds 24 items (6x4) and shows them on the tabletop in a loose spread." },
             // Stone Round Table: piece_table_round scaled to 1.30x radius, stone material, weapons only, count-based radial display.
             new BanquetTableDef { Prefab = StoneRoundTable.Prefab, DisplayName = "Stone Round Table", BasePrefab = "piece_table_round",
-                Columns = 4, Rows = 3, Round = true, DefaultCosts = "Stone:20:True,Iron:4:True", Station = CraftingStations.Stonecutter,
+                Columns = 4, Rows = 3, Round = true, DefaultCosts = "Stone:25:True", Station = CraftingStations.Stonecutter,
                 Description = "A grand carved stone round table that displays stored weapons radially. Weapons only." },
         };
 
@@ -260,6 +260,13 @@ namespace SupplyBarrels
 
         private static CraftingStation NormalStation(BanquetTableDef def, Piece piece)
         {
+            // Stone Round Table: always its own station (Stonecutter, piece_stonecutter), not the cloned round table's Workbench.
+            if (def.Prefab == StoneRoundTable.Prefab)
+            {
+                var sp = PrefabManager.Instance.GetPrefab(def.Station) ?? FindPrefabAsset(def.Station, false);
+                var st = sp != null ? sp.GetComponent<CraftingStation>() : null;
+                if (st != null) return st;
+            }
             var basePiece = FindPrefabAsset(def.BasePrefab, true)?.GetComponent<Piece>();
             if (basePiece != null && basePiece.m_craftingStation != null) return basePiece.m_craftingStation;
             var stationPrefab = PrefabManager.Instance.GetPrefab(def.Station) ?? FindPrefabAsset(def.Station, false);
@@ -1433,8 +1440,8 @@ namespace SupplyBarrels
         /// p (row-major: slot = gridPos.y * width + gridPos.x). Dial position 0 is at 12 o'clock (+Z), then 1 o'clock,
         /// 2 o'clock, ... clockwise, every 30 degrees; the 12 positions are fixed.
         /// Pass 1: each stored item puts ONE copy on the dial position of its own slot.
-        /// Pass 2: stacked duplicates (m_stack > 1, e.g. merged by a stacking mod) spill their extra copies clockwise
-        /// into the next empty dial positions, in slot order.
+        /// Pass 2: stacked duplicates (m_stack > 1, e.g. merged by a stacking mod) put their extra copies in the highest
+        /// empty dial positions, scanning backwards from position 11 (11 o'clock) toward 0.
         /// An empty grid slot therefore stays empty on the table unless a stacked duplicate spills into it.
         /// Each weapon lies flat, radially, handle toward the rim and tip toward the centre (the verified
         /// Round Banquet Table orientation: Atan2(toCentre) + 180), with +/-3.5 degrees jitter, at 1.0x scale.
@@ -1494,17 +1501,15 @@ namespace SupplyBarrels
                 claimed.Add(slot);
                 dial[slot] = e.Value; filled++;
             }
-            // Pass 2: stacked duplicates (extra m_stack copies, or extra items sharing a slot) spill clockwise from
-            // their own slot into the next empty dial position. Copies whose slot is outside the dial take the lowest
-            // free dial position.
+            // Pass 2: stacked duplicates (extra m_stack copies, or extra items sharing a slot) and copies whose slot is
+            // outside the dial fill the highest empty dial position, scanning backwards from the end of the dial
+            // (position 11 = 11 o'clock, then 10, 9, ... 0). Primary weapons keep their own slot positions, and adding a
+            // weapon to an earlier grid slot no longer pushes existing duplicates to different positions.
             for (int o = 0; o < overflow.Count && filled < maxDial; o++)
             {
-                int slot = overflow[o].Key;
-                bool valid = slot >= 0 && slot < maxDial;
                 int placed = -1;
-                for (int step = valid ? 1 : 0; step < maxDial; step++)
+                for (int p = maxDial - 1; p >= 0; p--)
                 {
-                    int p = valid ? (slot + step) % maxDial : step;
                     if (dial[p] != null) continue;
                     var src = overflow[o].Value;
                     dial[p] = new StoneWeapon

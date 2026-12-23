@@ -152,10 +152,10 @@ namespace SupplyBarrels
         }
 
         // =====================================================================================
-        // Procedural pixel-art granite (64x64, point filtered) + matching height-derived normal map
+        // Procedural granite (64x64, bilinear filtered) + matching height-derived normal map
         // =====================================================================================
         // The previous 256x256 bilinear blue-slate texture is gone. This is a 64x64 tileable Valheim-style pixel-art
-        // granite in warm-neutral greys, point filtered so every texel stays a crisp chunky pixel like stone_floor_2x2.
+        // granite in slightly darkened warm-neutral greys, bilinear filtered for a soft painterly stone look.
         // The UVs on the new stone meshes are world scaled (UvScale tiles per metre), so one tile covers 1/0.55 = 1.82 m
         // and the pixels are the same size as the stone floor tiles under the table. No mortar lines or block grid.
 
@@ -207,15 +207,16 @@ namespace SupplyBarrels
             return sum / norm;
         }
 
+        // Same warm-neutral granite hues as before, darkened by about 19% (polish pass).
         private static readonly float[][] Palette =
         {
-            new[] {  86f,  88f,  86f },   // 0 cool pitted pockets
-            new[] { 104f, 104f, 100f },   // 1 dark stone
-            new[] { 119f, 118f, 113f },   // 2
-            new[] { 130f, 128f, 122f },   // 3 base mid-stone
-            new[] { 142f, 139f, 131f },   // 4
-            new[] { 155f, 150f, 140f },   // 5 warm weathered
-            new[] { 168f, 162f, 150f },   // 6 warm mineral highlight
+            new[] {  70f,  71f,  70f },   // 0 cool pitted pockets
+            new[] {  84f,  84f,  81f },   // 1 dark stone
+            new[] {  96f,  95f,  91f },   // 2
+            new[] { 105f, 103f,  98f },   // 3 base mid-stone
+            new[] { 115f, 112f, 106f },   // 4
+            new[] { 125f, 121f, 113f },   // 5 warm weathered
+            new[] { 136f, 131f, 121f },   // 6 warm mineral highlight
         };
 
         private static void BuildStonePixels(out Color32[] albedo, out Color32[] normal, out string stats)
@@ -240,19 +241,19 @@ namespace SupplyBarrels
                     float g2 = Hash01i(x, y, 202);
                     float pit = Hash01i(x / 2, y / 2, 303); // 2x2 pits / clusters
 
-                    float t = 3.0f + (broad - 0.5f) * 3.4f + (mid - 0.5f) * 1.4f + (g1 - 0.5f) * 1.3f;
-                    // crisp 1-pixel mineral grit
-                    if (g2 > 0.93f) t += 1.3f;
-                    else if (g2 < 0.06f) t -= 1.2f;
-                    // shallow stone pits
+                    float t = 3.0f + (broad - 0.5f) * 3.4f + (mid - 0.5f) * 1.4f + (g1 - 0.5f) * 0.7f;
+                    // softened 1-pixel mineral grit (about 45% gentler)
+                    if (g2 > 0.93f) t += 0.7f;
+                    else if (g2 < 0.06f) t -= 0.65f;
+                    // shallow stone pits (gentler)
                     bool isPit = pit < 0.07f && g1 < 0.6f;
-                    if (isPit) t -= 1.6f;
+                    if (isPit) t -= 0.85f;
                     tone[y * n + x] = t;
                     warm[y * n + x] = warmPatch;
 
-                    float hh = 0.55f + (broad - 0.5f) * 0.25f + (mid - 0.5f) * 0.15f + (g1 - 0.5f) * 0.30f;
-                    if (g2 > 0.93f) hh += 0.25f; else if (g2 < 0.06f) hh -= 0.2f;
-                    if (isPit) hh -= 0.45f;
+                    float hh = 0.55f + (broad - 0.5f) * 0.25f + (mid - 0.5f) * 0.15f + (g1 - 0.5f) * 0.16f;
+                    if (g2 > 0.93f) hh += 0.13f; else if (g2 < 0.06f) hh -= 0.11f;
+                    if (isPit) hh -= 0.24f;
                     h[y * n + x] = hh;
                 }
             }
@@ -271,11 +272,11 @@ namespace SupplyBarrels
                     r = Mathf.Lerp(r, r + 8f, w); g = Mathf.Lerp(g, g + 2f, w); b = Mathf.Lerp(b, b - 8f, w);
                     // a few light mineral flecks and dark feldspar flecks
                     float f = Hash01i(x, y, 404);
-                    if (f > 0.975f) { r = 168f; g = 162f; b = 150f; }
-                    else if (f < 0.02f) { r = 90f; g = 91f; b = 88f; }
-                    byte rb = (byte)Mathf.Clamp(Mathf.RoundToInt(r), 80, 172);
-                    byte gb = (byte)Mathf.Clamp(Mathf.RoundToInt(g), 82, 168);
-                    byte bb = (byte)Mathf.Clamp(Mathf.RoundToInt(b), 80, 160);
+                    if (f > 0.975f) { r = 136f; g = 131f; b = 121f; }
+                    else if (f < 0.02f) { r = 73f; g = 74f; b = 71f; }
+                    byte rb = (byte)Mathf.Clamp(Mathf.RoundToInt(r), 64, 140);
+                    byte gb = (byte)Mathf.Clamp(Mathf.RoundToInt(g), 66, 136);
+                    byte bb = (byte)Mathf.Clamp(Mathf.RoundToInt(b), 64, 130);
                     albedo[idx] = new Color32(rb, gb, bb, 255);
                     minC = Mathf.Min(minC, Mathf.Min(rb, Mathf.Min(gb, bb)));
                     maxC = Mathf.Max(maxC, Mathf.Max(rb, gb, bb));
@@ -284,7 +285,7 @@ namespace SupplyBarrels
 
             // Height-derived tangent-space normal map (central differences, wrapping).
             normal = new Color32[n * n];
-            const float strength = 1.6f;
+            const float strength = 1.0f;
             float maxTilt = 0f;
             for (int y = 0; y < n; y++)
                 for (int x = 0; x < n; x++)
@@ -302,7 +303,7 @@ namespace SupplyBarrels
                     maxTilt = Mathf.Max(maxTilt, Mathf.Acos(Mathf.Clamp01(nv.z)) * Mathf.Rad2Deg);
                 }
             int cnt = n * n;
-            stats = $"{n}x{n} point-filtered pixel-art granite, channel range {minC}..{maxC}, mean RGB ({sumR / cnt},{sumG / cnt},{sumB / cnt}), normal max tilt {maxTilt:0.#} deg";
+            stats = $"{n}x{n} bilinear-filtered granite, channel range {minC}..{maxC}, mean RGB ({sumR / cnt},{sumG / cnt},{sumB / cnt}), normal max tilt {maxTilt:0.#} deg";
         }
 
         private static void GetStoneTextures()
@@ -314,7 +315,7 @@ namespace SupplyBarrels
             {
                 name = "sb_pixel_granite",
                 wrapMode = TextureWrapMode.Repeat,
-                filterMode = FilterMode.Point,
+                filterMode = FilterMode.Bilinear,
                 anisoLevel = 1,
             };
             tex.SetPixels32(alb);
@@ -325,7 +326,7 @@ namespace SupplyBarrels
             {
                 name = "sb_pixel_granite_normal",
                 wrapMode = TextureWrapMode.Repeat,
-                filterMode = FilterMode.Point,
+                filterMode = FilterMode.Bilinear,
                 anisoLevel = 1,
             };
             ntex.SetPixels32(nrm);
@@ -396,7 +397,7 @@ namespace SupplyBarrels
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
             if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.08f);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.08f);
-            if (m.HasProperty("_BumpScale")) m.SetFloat("_BumpScale", 0.55f);
+            if (m.HasProperty("_BumpScale")) m.SetFloat("_BumpScale", 0.35f);
             if (m.HasProperty("_BumpMap")) m.EnableKeyword("_NORMALMAP");
             m.DisableKeyword("_METALLICGLOSSMAP");
             m.DisableKeyword("_SPECGLOSSMAP");
