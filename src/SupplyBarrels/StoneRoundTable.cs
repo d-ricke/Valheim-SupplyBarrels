@@ -151,17 +151,18 @@ namespace SupplyBarrels
             foreach (var p in props) if (m.HasProperty(p)) m.SetFloat(p, 0f);
         }
 
-        // ---- Procedural carved-stone texture: one continuous weathered granite slab ----
-        // No vanilla stone texture is used any more: stone_floor_2x2's _MainTex itself contains a large pitch-black
-        // pixelated region, which showed up as the black blotch on the tabletop. Instead a seamless 256x256 texture is
-        // generated once: domain-warped multi-octave tileable value noise (broad weathering + fine grain), faint
-        // flowing mineral veins and fine mineral speckle, in cool granite grey. There are no mortar lines, block/brick
-        // seams or tile boundaries; it is one continuous slab, and it tiles seamlessly so UV repeats show no edge.
-        // Every pixel is fully opaque and no pixel is darker than the #5C666C granite base.
+        // =====================================================================================
+        // Procedural pixel-art granite (64x64, point filtered) + matching height-derived normal map
+        // =====================================================================================
+        // The previous 256x256 bilinear blue-slate texture is gone. This is a 64x64 tileable Valheim-style pixel-art
+        // granite in warm-neutral greys, point filtered so every texel stays a crisp chunky pixel like stone_floor_2x2.
+        // The UVs on the new stone meshes are world scaled (UvScale tiles per metre), so one tile covers 1/0.55 = 1.82 m
+        // and the pixels are the same size as the stone floor tiles under the table. No mortar lines or block grid.
 
-        private const int StoneTexSize = 256;
+        private const int StoneTexSize = 64;
+        public const float UvScale = 0.55f;
         private static Texture2D _carvedStoneTex;
-        private static Texture2D _neutralNormalTex;
+        private static Texture2D _stoneNormalTex;
 
         private static int Mod(int a, int m) { int r = a % m; return r < 0 ? r + m : r; }
 
@@ -191,7 +192,7 @@ namespace SupplyBarrels
             return Mathf.Lerp(a, b, fy);
         }
 
-        /// <summary>Multi-octave tileable value noise, normalised to roughly 0..1.</summary>
+        /// <summary>Low-frequency tileable blobs (2-3 octaves), roughly 0..1.</summary>
         private static float Fbm(float u, float v, int basePeriod, int octaves, int seed)
         {
             float sum = 0f, amp = 0.5f, norm = 0f;
@@ -206,99 +207,154 @@ namespace SupplyBarrels
             return sum / norm;
         }
 
-        private static Texture2D GetCarvedStoneTexture()
+        private static readonly float[][] Palette =
         {
-            if (_carvedStoneTex != null) return _carvedStoneTex;
+            new[] {  86f,  88f,  86f },   // 0 cool pitted pockets
+            new[] { 104f, 104f, 100f },   // 1 dark stone
+            new[] { 119f, 118f, 113f },   // 2
+            new[] { 130f, 128f, 122f },   // 3 base mid-stone
+            new[] { 142f, 139f, 131f },   // 4
+            new[] { 155f, 150f, 140f },   // 5 warm weathered
+            new[] { 168f, 162f, 150f },   // 6 warm mineral highlight
+        };
+
+        private static void BuildStonePixels(out Color32[] albedo, out Color32[] normal, out string stats)
+        {
             int n = StoneTexSize;
-            var tex = new Texture2D(n, n, TextureFormat.RGBA32, true)
-            {
-                name = "sb_carved_stone_slab",
-                wrapMode = TextureWrapMode.Repeat,
-                filterMode = FilterMode.Bilinear,
-                anisoLevel = 4,
-            };
-            // granite base #5C666C and light #8C979E
-            const float dR = 0x5C / 255f, dG = 0x66 / 255f, dB = 0x6C / 255f;
-            const float lR = 0x8C / 255f, lG = 0x97 / 255f, lB = 0x9E / 255f;
-            var px = new Color32[n * n];
-            int minChan = 255, maxChan = 0;
+            var tone = new float[n * n];
+            var warm = new float[n * n];
+            var h = new float[n * n];
             for (int y = 0; y < n; y++)
             {
                 float v = (y + 0.5f) / n;
                 for (int x = 0; x < n; x++)
                 {
                     float u = (x + 0.5f) / n;
-                    // domain warp (tileable) so nothing lines up into a grid or streaks
-                    float wu = u + (Fbm(u, v, 2, 3, 11) - 0.5f) * 0.22f;
-                    float wv = v + (Fbm(u, v, 2, 3, 29) - 0.5f) * 0.22f;
+                    // broad weathered patches (tileable, slightly warped)
+                    float wu = u + (VNoise(u, v, 2, 11) - 0.5f) * 0.12f;
+                    float wv = v + (VNoise(u, v, 2, 29) - 0.5f) * 0.12f;
+                    float broad = Fbm(wu, wv, 3, 3, 3);
+                    float mid = VNoise(u, v, 8, 7);
+                    float warmPatch = Fbm(u, v, 4, 2, 21);
+                    float g1 = Hash01i(x, y, 101);      // per-pixel grit
+                    float g2 = Hash01i(x, y, 202);
+                    float pit = Hash01i(x / 2, y / 2, 303); // 2x2 pits / clusters
 
-                    float broad = Fbm(wu, wv, 3, 4, 3);     // large soft weathering patches
-                    float grain = Fbm(wu, wv, 12, 3, 7);    // fine stone grain
-                    float micro = VNoise(wu, wv, 64, 53);   // very fine grain
+                    float t = 3.0f + (broad - 0.5f) * 3.4f + (mid - 0.5f) * 1.4f + (g1 - 0.5f) * 1.3f;
+                    // crisp 1-pixel mineral grit
+                    if (g2 > 0.93f) t += 1.3f;
+                    else if (g2 < 0.06f) t -= 1.2f;
+                    // shallow stone pits
+                    bool isPit = pit < 0.07f && g1 < 0.6f;
+                    if (isPit) t -= 1.6f;
+                    tone[y * n + x] = t;
+                    warm[y * n + x] = warmPatch;
 
-                    // faint flowing mineral veins: thin ridges of warped noise, low contrast
-                    float vf = Fbm(wu + 0.37f, wv - 0.21f, 4, 3, 41);
-                    float ridge = 1f - Mathf.Abs(vf * 2f - 1f);
-                    float vein = Mathf.Pow(Mathf.Clamp01(ridge), 10f);
-                    float vf2 = Fbm(wu - 0.13f, wv + 0.29f, 6, 2, 67);
-                    float vein2 = Mathf.Pow(Mathf.Clamp01(1f - Mathf.Abs(vf2 * 2f - 1f)), 14f);
-
-                    // tone 0..1 around the middle
-                    float t = 0.5f + (broad - 0.5f) * 1.25f + (grain - 0.5f) * 0.55f + (micro - 0.5f) * 0.18f;
-                    t -= vein * 0.16f;          // slightly darker veins
-                    t += vein2 * 0.10f;         // slightly lighter hairline veins
-
-                    // mineral speckle: sparse light and dark flecks
-                    float sp = Hash01i(x, y, 99);
-                    if (sp > 0.975f) t += 0.10f + (sp - 0.975f) * 2f;
-                    else if (sp < 0.025f) t -= 0.08f;
-                    t += (Hash01i(x, y, 123) - 0.5f) * 0.05f;
-
-                    t = Mathf.Clamp01(t);
-                    // keep the contrast gentle so the slab reads as one even stone surface
-                    t = Mathf.Lerp(0.12f, 0.92f, t);
-
-                    float r = Mathf.Lerp(dR, lR, t);
-                    float g = Mathf.Lerp(dG, lG, t);
-                    float b = Mathf.Lerp(dB, lB, t);
-                    byte rb = (byte)Mathf.RoundToInt(Mathf.Clamp01(r) * 255f);
-                    byte gb = (byte)Mathf.RoundToInt(Mathf.Clamp01(g) * 255f);
-                    byte bb = (byte)Mathf.RoundToInt(Mathf.Clamp01(b) * 255f);
-                    // safety: never below the granite base (no dark/black pixels)
-                    rb = (byte)Mathf.Max(rb, 0x5C); gb = (byte)Mathf.Max(gb, 0x66); bb = (byte)Mathf.Max(bb, 0x6C);
-                    px[y * n + x] = new Color32(rb, gb, bb, 255);
-                    minChan = Mathf.Min(minChan, Mathf.Min(rb, Mathf.Min(gb, bb)));
-                    maxChan = Mathf.Max(maxChan, Mathf.Max(rb, gb, bb));
+                    float hh = 0.55f + (broad - 0.5f) * 0.25f + (mid - 0.5f) * 0.15f + (g1 - 0.5f) * 0.30f;
+                    if (g2 > 0.93f) hh += 0.25f; else if (g2 < 0.06f) hh -= 0.2f;
+                    if (isPit) hh -= 0.45f;
+                    h[y * n + x] = hh;
                 }
             }
-            tex.SetPixels32(px);
+
+            albedo = new Color32[n * n];
+            int minC = 255, maxC = 0; long sumR = 0, sumG = 0, sumB = 0;
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    int idx = y * n + x;
+                    int q = Mathf.Clamp(Mathf.RoundToInt(tone[idx]), 0, 6);
+                    var p = Palette[q];
+                    float r = p[0], g = p[1], b = p[2];
+                    // subtle warm ochre/taupe variation in some patches
+                    float w = Mathf.Clamp01((warm[idx] - 0.5f) * 2.2f) * 0.35f;
+                    r = Mathf.Lerp(r, r + 8f, w); g = Mathf.Lerp(g, g + 2f, w); b = Mathf.Lerp(b, b - 8f, w);
+                    // a few light mineral flecks and dark feldspar flecks
+                    float f = Hash01i(x, y, 404);
+                    if (f > 0.975f) { r = 168f; g = 162f; b = 150f; }
+                    else if (f < 0.02f) { r = 90f; g = 91f; b = 88f; }
+                    byte rb = (byte)Mathf.Clamp(Mathf.RoundToInt(r), 80, 172);
+                    byte gb = (byte)Mathf.Clamp(Mathf.RoundToInt(g), 82, 168);
+                    byte bb = (byte)Mathf.Clamp(Mathf.RoundToInt(b), 80, 160);
+                    albedo[idx] = new Color32(rb, gb, bb, 255);
+                    minC = Mathf.Min(minC, Mathf.Min(rb, Mathf.Min(gb, bb)));
+                    maxC = Mathf.Max(maxC, Mathf.Max(rb, gb, bb));
+                    sumR += rb; sumG += gb; sumB += bb;
+                }
+
+            // Height-derived tangent-space normal map (central differences, wrapping).
+            normal = new Color32[n * n];
+            const float strength = 1.6f;
+            float maxTilt = 0f;
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float hl = h[y * n + Mod(x - 1, n)], hr = h[y * n + Mod(x + 1, n)];
+                    float hd = h[Mod(y - 1, n) * n + x], hu = h[Mod(y + 1, n) * n + x];
+                    float dx = (hr - hl) * 0.5f * strength;
+                    float dy = (hu - hd) * 0.5f * strength;
+                    var nv = new Vector3(-dx, -dy, 1f).normalized;
+                    byte rr = (byte)Mathf.RoundToInt((nv.x * 0.5f + 0.5f) * 255f);
+                    byte gg = (byte)Mathf.RoundToInt((nv.y * 0.5f + 0.5f) * 255f);
+                    byte bbb = (byte)Mathf.RoundToInt((nv.z * 0.5f + 0.5f) * 255f);
+                    // r = a = nx : correct for both DXT5nm (reads a,g) and RGB (reads r,g,b) unpacking.
+                    normal[y * n + x] = new Color32(rr, gg, bbb, rr);
+                    maxTilt = Mathf.Max(maxTilt, Mathf.Acos(Mathf.Clamp01(nv.z)) * Mathf.Rad2Deg);
+                }
+            int cnt = n * n;
+            stats = $"{n}x{n} point-filtered pixel-art granite, channel range {minC}..{maxC}, mean RGB ({sumR / cnt},{sumG / cnt},{sumB / cnt}), normal max tilt {maxTilt:0.#} deg";
+        }
+
+        private static void GetStoneTextures()
+        {
+            if (_carvedStoneTex != null && _stoneNormalTex != null) return;
+            BuildStonePixels(out var alb, out var nrm, out var stats);
+            int n = StoneTexSize;
+            var tex = new Texture2D(n, n, TextureFormat.RGBA32, true, false)
+            {
+                name = "sb_pixel_granite",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Point,
+                anisoLevel = 1,
+            };
+            tex.SetPixels32(alb);
             tex.Apply(true, false);
             _carvedStoneTex = tex;
+
+            var ntex = new Texture2D(n, n, TextureFormat.RGBA32, true, true)
+            {
+                name = "sb_pixel_granite_normal",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Point,
+                anisoLevel = 1,
+            };
+            ntex.SetPixels32(nrm);
+            ntex.Apply(true, false);
+            _stoneNormalTex = ntex;
             if (!_textureLogged)
             {
                 _textureLogged = true;
-                Plugin.Log?.LogInfo($"Stone Round Table: generated procedural carved-stone slab texture {n}x{n} (channel range {minChan}..{maxChan}, all alpha 255).");
+                Plugin.Log?.LogInfo($"Stone Round Table: generated {stats}; normal map encoded r=a=nx, g=ny, b=nz.");
             }
-            return tex;
         }
 
-        /// <summary>Flat tangent-space normal (128,128,255), so no vanilla bump map can add dark artifacts.</summary>
-        private static Texture2D GetNeutralNormalTexture()
+        /// <summary>True if the material's shader declares this texture property as 2D (or the shader can't tell us).</summary>
+        private static bool Is2DShaderProperty(Material m, string slot)
         {
-            if (_neutralNormalTex != null) return _neutralNormalTex;
-            const int n = 4;
-            var tex = new Texture2D(n, n, TextureFormat.RGBA32, false)
+            try
             {
-                name = "sb_neutral_normal",
-                wrapMode = TextureWrapMode.Repeat,
-                filterMode = FilterMode.Bilinear,
-            };
-            var px = new Color32[n * n];
-            for (int i = 0; i < px.Length; i++) px[i] = new Color32(128, 128, 255, 255);
-            tex.SetPixels32(px);
-            tex.Apply(false, false);
-            _neutralNormalTex = tex;
-            return tex;
+                var sh = m.shader;
+                if (sh == null) return true;
+                int n = sh.GetPropertyCount();
+                for (int i = 0; i < n; i++)
+                {
+                    if (sh.GetPropertyName(i) != slot) continue;
+                    if (sh.GetPropertyType(i) != UnityEngine.Rendering.ShaderPropertyType.Texture) return false;
+                    return sh.GetPropertyTextureDimension(i) == UnityEngine.Rendering.TextureDimension.Tex2D;
+                }
+                return true;
+            }
+            catch (Exception) { return true; }
         }
 
         private static string TexName(Material m, string p)
@@ -307,39 +363,43 @@ namespace SupplyBarrels
         }
 
         /// <summary>
-        /// Makes a stone-textured copy of one of piece_table_round's own materials. The clone keeps the table material's
-        /// shader, keywords and other non-texture properties, so vertex-colour / UV / lighting handling matches the table
-        /// mesh. Every colour texture (_MainTex and any other non-normal texture slot) gets the generated carved-stone
-        /// slab texture, and every normal/bump slot gets a flat neutral normal, so no vanilla stone or wood texture
-        /// (or atlas region) can show through.
+        /// Makes a stone-textured copy of one of piece_table_round's own materials (keeps its shader and keywords).
+        /// Colour slots get the pixel-art granite, normal/bump slots the matching height-derived normal map,
+        /// metallic/gloss maps are cleared.
         /// </summary>
         private static Material MakeStoneClone(Material orig)
         {
             if (_stoneClones.TryGetValue(orig, out var cached) && cached != null) return cached;
             var m = new Material(orig) { name = (orig.name ?? "table") + "_sb_stone" };
-            var stoneTex = GetCarvedStoneTexture();
-            var flatNormal = GetNeutralNormalTexture();
+            GetStoneTextures();
 
-            var slots = new List<string>();
-            try { slots.AddRange(m.GetTexturePropertyNames() ?? new string[0]); } catch (Exception) { }
-            if (!slots.Contains("_MainTex") && m.HasProperty("_MainTex")) slots.Add("_MainTex");
+            // Only touch known 2D slots. Never iterate GetTexturePropertyNames(): Valheim/Snow Mesh (snow cover on
+            // pieces) has a 3D texture property _OffsetNoise, and assigning a 2D texture to it logs
+            // "Error assigning 2D texture to 3D texture property '_OffsetNoise': Dimensions must match".
             var report = new List<string>();
-            foreach (var slot in slots)
+            void SetIf2D(string slot, Texture tex, string label)
             {
-                if (string.IsNullOrEmpty(slot) || !m.HasProperty(slot)) continue;
+                if (!m.HasProperty(slot)) return;
+                if (!Is2DShaderProperty(m, slot)) { report.Add(slot + ":skipped(not 2D)"); return; }
                 string before = TexName(m, slot);
-                string low = slot.ToLowerInvariant();
-                bool isNormal = low.Contains("bump") || low.Contains("normal");
-                m.SetTexture(slot, isNormal ? flatNormal : stoneTex);
+                m.SetTexture(slot, tex);
                 m.SetTextureScale(slot, Vector2.one);
                 m.SetTextureOffset(slot, Vector2.zero);
-                report.Add($"{slot}:{before}->{(isNormal ? "neutralNormal" : "carvedStone")}");
+                report.Add(slot + ":" + before + "->" + label);
             }
+            SetIf2D("_MainTex", _carvedStoneTex, "pixelGranite");
+            SetIf2D("_BumpMap", _stoneNormalTex, "graniteNormal");
+            foreach (var slot in new[] { "_MetallicGlossMap", "_SpecGlossMap", "_MetallicTex" })
+                SetIf2D(slot, null, "null");
 
             if (m.HasProperty("_Color")) m.SetColor("_Color", Color.white);
-            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0.05f);
-            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.15f);
-            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.15f);
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.08f);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.08f);
+            if (m.HasProperty("_BumpScale")) m.SetFloat("_BumpScale", 0.55f);
+            if (m.HasProperty("_BumpMap")) m.EnableKeyword("_NORMALMAP");
+            m.DisableKeyword("_METALLICGLOSSMAP");
+            m.DisableKeyword("_SPECGLOSSMAP");
 
             // Opaque, no cutout/blend, no moss/wear/snow overlays.
             ZeroIfPresent(m, "_Cutoff", "_Moss", "_MossAmount", "_Wear", "_Snow", "_SnowAmount");
@@ -353,16 +413,441 @@ namespace SupplyBarrels
             return m;
         }
 
+
+        // =====================================================================================
+        // Single-slab beveled stone disc + carved octagonal stone pedestal
+        // =====================================================================================
+
+        public const string SlabName = "StoneSlabTop";
+        public const string PedestalName = "StonePedestal";
+        private const int SlabSides = 32;
+        private const float BevelInset = 0.025f;
+        private const float BevelDrop = 0.025f;
+        private const float EdgeHeight = 0.09f;
+        private static bool _geometryBuilt;
+        private static Mesh _slabMesh;     // kept alive so no unused-asset cleanup can drop the procedural meshes
+        private static Mesh _pedestalMesh;
+
+        private sealed class MeshBuilder
+        {
+            public readonly List<Vector3> V = new List<Vector3>();
+            public readonly List<Vector3> N = new List<Vector3>();
+            public readonly List<Vector2> UV = new List<Vector2>();
+            public readonly List<int> T = new List<int>();
+
+            public int Add(Vector3 p, Vector3 n, Vector2 uv) { V.Add(p); N.Add(n.normalized); UV.Add(uv); return V.Count - 1; }
+
+            /// <summary>Adds triangle a,b,c, flipped if needed so its geometric normal points along 'want'.</summary>
+            public void Tri(int a, int b, int c, Vector3 want)
+            {
+                Vector3 fn = Vector3.Cross(V[b] - V[a], V[c] - V[a]);
+                if (Vector3.Dot(fn, want) < 0f) { int t = b; b = c; c = t; }
+                T.Add(a); T.Add(b); T.Add(c);
+            }
+
+            public void Quad(int a, int b, int c, int d, Vector3 want)
+            {
+                Tri(a, b, c, want);
+                Tri(a, c, d, want);
+            }
+
+            public Mesh Build(string name)
+            {
+                var m = new Mesh { name = name };
+                m.SetVertices(V);
+                m.SetNormals(N);
+                m.SetUVs(0, UV);
+                var cols = new Color[V.Count];
+                for (int i = 0; i < cols.Length; i++) cols[i] = Color.white;
+                m.colors = cols;
+                m.SetTriangles(T, 0);
+                m.RecalculateBounds();
+                m.RecalculateTangents();
+                return m;
+            }
+        }
+
+        private static Vector3 Ring(float radius, float ang, float y) => new Vector3(Mathf.Cos(ang) * radius, y, Mathf.Sin(ang) * radius);
+        private static Vector2 PlanarUV(Vector3 p) => new Vector2(p.x * UvScale, p.z * UvScale);
+
+        /// <summary>Flat cap (fan) at height y, radius r, facing up or down, planar UVs.</summary>
+        private static void AddCap(MeshBuilder mb, int sides, float r, float y, bool up, float phase)
+        {
+            Vector3 n = up ? Vector3.up : Vector3.down;
+            int c = mb.Add(new Vector3(0f, y, 0f), n, new Vector2(0f, 0f));
+            int first = mb.V.Count;
+            for (int i = 0; i < sides; i++)
+            {
+                var p = Ring(r, phase + i * Mathf.PI * 2f / sides, y);
+                mb.Add(p, n, PlanarUV(p));
+            }
+            for (int i = 0; i < sides; i++)
+                mb.Tri(c, first + i, first + (i + 1) % sides, n);
+        }
+
+        /// <summary>
+        /// Band between ring (r0,y0) and ring (r1,y1) with outward normals. Cylindrical UVs: u along arc length at the
+        /// outer radius, v by height, both times UvScale. Flat shaded per segment when faceted (octagon), smooth otherwise.
+        /// </summary>
+        private static void AddBand(MeshBuilder mb, int sides, float r0, float y0, float r1, float y1, float phase, bool faceted)
+        {
+            float uOuter = Mathf.Max(r0, r1);
+            float perim = 2f * Mathf.PI * uOuter;
+            for (int i = 0; i < sides; i++)
+            {
+                float a0 = phase + i * Mathf.PI * 2f / sides;
+                float a1 = phase + (i + 1) * Mathf.PI * 2f / sides;
+                Vector3 p00 = Ring(r0, a0, y0), p01 = Ring(r0, a1, y0);
+                Vector3 p10 = Ring(r1, a0, y1), p11 = Ring(r1, a1, y1);
+                // face normal from geometry
+                Vector3 fn = Vector3.Cross(p01 - p00, p10 - p00);
+                Vector3 mid = (p00 + p01 + p10 + p11) * 0.25f;
+                Vector3 outward = new Vector3(mid.x, 0f, mid.z);
+                if (Vector3.Dot(fn, outward) < 0f && Mathf.Abs(Vector3.Dot(fn, outward)) > 1e-9f) fn = -fn;
+                if (outward.sqrMagnitude < 1e-10f || fn.sqrMagnitude < 1e-12f) fn = outward.sqrMagnitude > 1e-10f ? outward : Vector3.up;
+                // smooth: per-vertex radial direction tilted by the profile slope
+                float dy = y0 - y1;           // positive when ring0 is above ring1
+                float dr = r1 - r0;           // positive when lower ring is wider
+                float nlen = Mathf.Sqrt(dy * dy + dr * dr);
+                float nyv = nlen > 1e-6f ? dr / nlen : 0f;
+                float nrv = nlen > 1e-6f ? dy / nlen : 1f;
+                if (y1 > y0) { nyv = -nyv; }  // band going upward: tilt normal accordingly (not used, but safe)
+                Vector3 n0 = new Vector3(Mathf.Cos(a0) * nrv, nyv, Mathf.Sin(a0) * nrv);
+                Vector3 n1 = new Vector3(Mathf.Cos(a1) * nrv, nyv, Mathf.Sin(a1) * nrv);
+                if (faceted) { n0 = fn; n1 = fn; }
+                float u0 = (i / (float)sides) * perim * UvScale;
+                float u1 = ((i + 1) / (float)sides) * perim * UvScale;
+                // v measured along the profile so bevels keep texel density
+                float prof = Mathf.Sqrt((r1 - r0) * (r1 - r0) + (y1 - y0) * (y1 - y0));
+                float v0 = y0 * UvScale, v1 = (y0 - Mathf.Sign(y0 - y1) * prof) * UvScale;
+                int i00 = mb.Add(p00, n0, new Vector2(u0, v0));
+                int i01 = mb.Add(p01, n1, new Vector2(u1, v0));
+                int i11 = mb.Add(p11, n1, new Vector2(u1, v1));
+                int i10 = mb.Add(p10, n0, new Vector2(u0, v1));
+                mb.Quad(i00, i01, i11, i10, fn);
+            }
+        }
+
+        private static Mesh BuildSlabMesh(float R, float topY, out float underside)
+        {
+            var mb = new MeshBuilder();
+            float yTopBevel = topY - BevelDrop;
+            float yBotBevel = yTopBevel - EdgeHeight;
+            underside = yBotBevel - BevelDrop;
+            float rIn = R - BevelInset;
+            int s = SlabSides;
+            AddCap(mb, s, rIn, topY, true, 0f);                               // flat top
+            AddBand(mb, s, rIn, topY, R, yTopBevel, 0f, false);               // top bevel
+            AddBand(mb, s, R, yTopBevel, R, yBotBevel, 0f, false);            // vertical edge
+            AddBand(mb, s, R, yBotBevel, rIn, underside, 0f, false);          // bottom bevel
+            AddCap(mb, s, rIn, underside, false, 0f);                         // underside
+            return mb.Build("sb_stone_slab_top");
+        }
+
+        private static Mesh BuildPedestalMesh(float R, float underside)
+        {
+            var mb = new MeshBuilder();
+            const int s = 8;
+            float phase = Mathf.PI / 8f; // flat faces toward the axes
+            // octagon "radius" values are circumradii; convert so the flat-to-flat look stays chunky (use given values as circumradius)
+            float rFoot = 0.52f * R, rShaft = 0.36f * R, rCap = 0.56f * R;
+            float y1 = Mathf.Min(0.13f, underside * 0.25f);
+            float yFootBevel = y1 - 0.025f;
+            float y2 = Mathf.Max(y1 + 0.05f, underside - 0.116f);
+            AddBand(mb, s, rFoot, 0f, rFoot, yFootBevel, phase, true);            // plinth sides
+            AddBand(mb, s, rFoot, yFootBevel, rFoot - 0.03f, y1, phase, true);    // plinth bevelled top edge
+            // plinth top ledge (ring from bevel top to shaft)
+            AddRingFace(mb, s, rFoot - 0.03f, rShaft, y1, phase);
+            AddBand(mb, s, rShaft, y1, rShaft, y2, phase, true);                  // shaft
+            AddBand(mb, s, rShaft, y2, rCap, underside, phase, true);             // flared capital
+            AddCap(mb, s, rCap, underside, true, phase);                          // capital top (hidden under slab)
+            AddCap(mb, s, rFoot, 0f, false, phase);                               // bottom
+            return mb.Build("sb_stone_pedestal");
+        }
+
+        /// <summary>Flat upward-facing ring between inner and outer octagon at height y.</summary>
+        private static void AddRingFace(MeshBuilder mb, int sides, float rOuter, float rInner, float y, float phase)
+        {
+            if (rOuter <= rInner) return;
+            for (int i = 0; i < sides; i++)
+            {
+                float a0 = phase + i * Mathf.PI * 2f / sides;
+                float a1 = phase + (i + 1) * Mathf.PI * 2f / sides;
+                Vector3 o0 = Ring(rOuter, a0, y), o1 = Ring(rOuter, a1, y);
+                Vector3 i0 = Ring(rInner, a0, y), i1 = Ring(rInner, a1, y);
+                int a = mb.Add(o0, Vector3.up, PlanarUV(o0));
+                int b = mb.Add(o1, Vector3.up, PlanarUV(o1));
+                int c = mb.Add(i1, Vector3.up, PlanarUV(i1));
+                int d = mb.Add(i0, Vector3.up, PlanarUV(i0));
+                mb.Quad(a, b, c, d, Vector3.up);
+            }
+        }
+
+        private static bool IsOurs(Transform t, Transform root)
+        {
+            while (t != null && t != root)
+            {
+                if (t.name == SlabName || t.name == PedestalName || t.name == BanquetTableVisuals.HolderName) return true;
+                t = t.parent;
+            }
+            return false;
+        }
+
+        /// <summary>Measures the (already 1.30x scaled) original table meshes in root local space.</summary>
+        private static bool MeasureOriginal(GameObject clone, out Bounds b)
+        {
+            b = new Bounds();
+            bool any = false;
+            var toLocal = clone.transform.worldToLocalMatrix;
+            foreach (var mf in clone.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.sharedMesh == null || IsOurs(mf.transform, clone.transform)) continue;
+                var lb = mf.sharedMesh.bounds;
+                var m = toLocal * mf.transform.localToWorldMatrix;
+                Vector3 c = lb.center, e = lb.extents;
+                for (int i = 0; i < 8; i++)
+                {
+                    var p = m.MultiplyPoint3x4(c + new Vector3((i & 1) == 0 ? -e.x : e.x, (i & 2) == 0 ? -e.y : e.y, (i & 4) == 0 ? -e.z : e.z));
+                    if (!any) { b = new Bounds(p, Vector3.zero); any = true; } else b.Encapsulate(p);
+                }
+            }
+            return any;
+        }
+
+        /// <summary>Dominant upward-facing mesh height near the top (the flat tabletop), root local space.</summary>
+        private static bool MeasureTopSurface(GameObject clone, float top, out float y)
+        {
+            y = top;
+            var toLocal = clone.transform.worldToLocalMatrix;
+            var bins = new Dictionary<int, float>();
+            float band = top - 0.2f;
+            foreach (var mf in clone.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.sharedMesh == null || IsOurs(mf.transform, clone.transform)) continue;
+                var mesh = mf.sharedMesh;
+                if (!mesh.isReadable) continue;
+                var m = toLocal * mf.transform.localToWorldMatrix;
+                var verts = mesh.vertices;
+                for (int sub = 0; sub < mesh.subMeshCount; sub++)
+                {
+                    if (mesh.GetTopology(sub) != MeshTopology.Triangles) continue;
+                    var tri = mesh.GetTriangles(sub);
+                    for (int i = 0; i + 2 < tri.Length; i += 3)
+                    {
+                        Vector3 a = m.MultiplyPoint3x4(verts[tri[i]]);
+                        Vector3 b = m.MultiplyPoint3x4(verts[tri[i + 1]]);
+                        Vector3 c = m.MultiplyPoint3x4(verts[tri[i + 2]]);
+                        Vector3 nn = Vector3.Cross(b - a, c - a);
+                        float len = nn.magnitude;
+                        if (len < 1e-9f || nn.y / len < 0.85f) continue;
+                        float cy = (a.y + b.y + c.y) / 3f;
+                        if (cy < band) continue;
+                        int bin = Mathf.RoundToInt(cy / 0.002f);
+                        bins.TryGetValue(bin, out float area);
+                        bins[bin] = area + 0.5f * Mathf.Abs(nn.y);
+                    }
+                }
+            }
+            if (bins.Count == 0) return false;
+            int best = 0; float bestArea = -1f;
+            foreach (var kv in bins) if (kv.Value > bestArea) { bestArea = kv.Value; best = kv.Key; }
+            y = best * 0.002f;
+            return true;
+        }
+
+        /// <summary>Largest horizontal distance from the root axis of any original vertex near the tabletop (the tabletop radius).</summary>
+        private static float MeasureTopRadius(GameObject clone, float top)
+        {
+            float best = 0f;
+            var toLocal = clone.transform.worldToLocalMatrix;
+            foreach (var mf in clone.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.sharedMesh == null || IsOurs(mf.transform, clone.transform)) continue;
+                var mesh = mf.sharedMesh;
+                if (!mesh.isReadable) continue;
+                var m = toLocal * mf.transform.localToWorldMatrix;
+                foreach (var v in mesh.vertices)
+                {
+                    var p = m.MultiplyPoint3x4(v);
+                    if (p.y < top - 0.16f) continue;
+                    best = Mathf.Max(best, Mathf.Sqrt(p.x * p.x + p.z * p.z));
+                }
+            }
+            return best;
+        }
+
+        private static GameObject AddMeshChild(GameObject clone, string name, Mesh mesh, Material mat, bool collider)
+        {
+            var go = new GameObject(name);
+            go.layer = clone.layer;
+            go.transform.SetParent(clone.transform, false);
+            go.transform.localPosition = Vector3.zero;
+            go.transform.localRotation = Quaternion.identity;
+            go.transform.localScale = Vector3.one;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            if (mat != null) mr.sharedMaterial = mat;
+            if (collider)
+            {
+                var mc = go.AddComponent<MeshCollider>();
+                mc.sharedMesh = mesh;
+            }
+            return go;
+        }
+
+        /// <summary>
+        /// Replaces the wooden-plank piece_table_round visuals with a single beveled stone slab and an octagonal stone
+        /// pedestal of the same radius and tabletop height. The original renderers are hidden (forceRenderingOff, which
+        /// LODGroups/WearNTear cannot undo) but kept, and the original colliders are kept only if adding new ones fails.
+        /// </summary>
+        public static void BuildStoneGeometry(GameObject clone)
+        {
+            if (_geometryBuilt && clone.transform.Find(SlabName) != null) return;
+            try
+            {
+                if (!MeasureOriginal(clone, out var ob))
+                {
+                    Plugin.Log?.LogWarning("Stone Round Table: could not measure the base table; keeping original visuals.");
+                    return;
+                }
+                float R = Mathf.Max(ob.size.x, ob.size.z) * 0.5f;
+                float topR = MeasureTopRadius(clone, ob.max.y);
+                if (topR > 0.2f) R = topR;
+                float topY = ob.max.y;
+                bool surf = MeasureTopSurface(clone, ob.max.y, out float sy);
+                if (surf) topY = sy;
+                Plugin.Log?.LogInfo($"Stone Round Table: measured base table bounds size ({ob.size.x:0.###}, {ob.size.y:0.###}, {ob.size.z:0.###}), " +
+                                    $"min y {ob.min.y:0.###}, max y {ob.max.y:0.###}; tabletop surface {(surf ? "from upward faces" : "from bounds top")} y {topY:0.###}; slab radius {R:0.###}.");
+
+                // Source material for the stone meshes: prefer the table's Custom/Piece material. The first renderer
+                // in hierarchy order can be the snow cover (shader Valheim/Snow Mesh), which is not a suitable base.
+                Material src = null, fallback = null;
+                int srcLayer = clone.layer;
+                string srcTag = clone.tag;
+                bool haveLayer = false;
+                var origInfo = new List<string>();
+                foreach (var r in clone.GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    if (r == null || IsOurs(r.transform, clone.transform)) continue;
+                    origInfo.Add($"{r.name} layer={r.gameObject.layer}({LayerMask.LayerToName(r.gameObject.layer)}) mats=[{string.Join("|", Array.ConvertAll(r.sharedMaterials ?? new Material[0], mm => mm == null ? "null" : mm.name + "/" + (mm.shader != null ? mm.shader.name : "null")))}]");
+                    foreach (var mm in r.sharedMaterials ?? new Material[0])
+                    {
+                        if (mm == null || mm.shader == null) continue;
+                        if (fallback == null && !mm.shader.name.Contains("Snow")) fallback = mm;
+                        if (src == null && mm.shader.name == "Custom/Piece") { src = mm; srcLayer = r.gameObject.layer; haveLayer = true; }
+                    }
+                }
+                if (src == null) src = fallback;
+                if (src == null || src.shader == null || src.shader.name != "Custom/Piece")
+                {
+                    var pieceShader = Shader.Find("Custom/Piece");
+                    if (pieceShader != null)
+                    {
+                        var pm = new Material(pieceShader) { name = "sb_stone_piece_base" };
+                        if (src != null && src.HasProperty("_MainTex") && pm.HasProperty("_MainTex")) pm.SetTexture("_MainTex", src.GetTexture("_MainTex"));
+                        src = pm;
+                    }
+                }
+                // Layer/tag: copy from an original non-trigger collider so hover/interaction raycasts hit the new colliders.
+                foreach (var c in clone.GetComponentsInChildren<Collider>(true))
+                {
+                    if (c == null || c.isTrigger || IsOurs(c.transform, clone.transform)) continue;
+                    srcLayer = c.gameObject.layer;
+                    srcTag = c.gameObject.tag;
+                    haveLayer = true;
+                    break;
+                }
+                if (!haveLayer)
+                {
+                    int pieceLayer = LayerMask.NameToLayer("piece");
+                    if (pieceLayer >= 0) srcLayer = pieceLayer;
+                }
+                Plugin.Log?.LogInfo($"Stone Round Table: original renderers: {string.Join("; ", origInfo)}; stone base material {(src == null ? "none" : src.name + "/" + src.shader.name)}; collider layer {srcLayer}({LayerMask.LayerToName(srcLayer)}) tag {srcTag}.");
+
+                var slab = BuildSlabMesh(R, topY, out float underside);
+                var ped = BuildPedestalMesh(R, underside);
+                _slabMesh = slab;
+                _pedestalMesh = ped;
+
+                // Hide original visuals; keep GameObjects (WearNTear state refs) and colliders.
+                int hidden = 0;
+                var lods = clone.GetComponentsInChildren<LODGroup>(true);
+                foreach (var lg in lods) if (lg != null) lg.enabled = false;
+                foreach (var r in clone.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r == null || IsOurs(r.transform, clone.transform)) continue;
+                    if (!(r is MeshRenderer) && !(r is SkinnedMeshRenderer)) continue;
+                    r.forceRenderingOff = true;
+                    r.enabled = false;
+                    hidden++;
+                }
+
+                var slabGo = AddMeshChild(clone, SlabName, slab, src, false);
+                var pedGo = AddMeshChild(clone, PedestalName, ped, src, false);
+                foreach (var go in new[] { slabGo, pedGo })
+                {
+                    go.layer = srcLayer;
+                    try { go.tag = srcTag; } catch (Exception) { }
+                    go.SetActive(true);
+                    var mr = go.GetComponent<MeshRenderer>();
+                    mr.enabled = true;
+                    mr.forceRenderingOff = false;
+                }
+
+                foreach (var go in new[] { slabGo, pedGo })
+                {
+                    var mr = go.GetComponent<MeshRenderer>();
+                    var mf = go.GetComponent<MeshFilter>();
+                    var mat = mr.sharedMaterial;
+                    Plugin.Log?.LogInfo($"Stone Round Table diag: {go.name} activeSelf={go.activeSelf} parent={(go.transform.parent != null ? go.transform.parent.name : "null")} " +
+                                        $"localScale={go.transform.localScale} layer={go.layer}({LayerMask.LayerToName(go.layer)}) rendererEnabled={mr.enabled} forceOff={mr.forceRenderingOff} " +
+                                        $"mesh={(mf.sharedMesh == null ? "null" : mf.sharedMesh.name + " verts=" + mf.sharedMesh.vertexCount + " tris=" + mf.sharedMesh.triangles.Length / 3 + " bounds=" + mf.sharedMesh.bounds)} " +
+                                        $"material={(mat == null ? "null" : mat.name + "/" + (mat.shader != null ? mat.shader.name : "null"))}");
+                }
+
+                // Keep the original piece_table_round colliders enabled (they already have the right piece layer/tag and
+                // are what hover, interaction and placement expect). Also add matching colliders on the stone meshes,
+                // on the same layer/tag as the original colliders.
+                int origCols = 0;
+                foreach (var c in clone.GetComponentsInChildren<Collider>(true))
+                {
+                    if (c == null || c.isTrigger || IsOurs(c.transform, clone.transform)) continue;
+                    c.enabled = true;
+                    origCols++;
+                }
+                try
+                {
+                    var slabCol = slabGo.AddComponent<MeshCollider>();
+                    slabCol.sharedMesh = slab;
+                    slabCol.convex = false;
+                    slabCol.isTrigger = false;
+                    var pedCol = pedGo.AddComponent<MeshCollider>();
+                    pedCol.sharedMesh = ped;
+                    pedCol.convex = false;
+                    pedCol.isTrigger = false;
+                }
+                catch (Exception e) { Plugin.Log?.LogWarning($"Stone Round Table: extra stone colliders failed (originals kept): {e.Message}"); }
+
+
+                _geometryBuilt = true;
+                Plugin.Log?.LogInfo($"Stone Round Table: built {SlabName} ({SlabSides}-gon, radius {R:0.###}, top y {topY:0.###}, underside y {underside:0.###}, " +
+                                    $"{slab.vertexCount} verts) and {PedestalName} (octagonal, {ped.vertexCount} verts); hid {hidden} original renderers, " +
+                                    $"disabled {lods.Length} LODGroups; kept {origCols} original colliders enabled; uv scale {UvScale} tiles/m.");
+            }
+            catch (Exception e) { Plugin.Log?.LogWarning($"Stone Round Table: stone geometry build failed, keeping original visuals: {e.Message}\n{e.StackTrace}"); }
+        }
+
         /// <summary>
         /// Gives every material on the cloned table (all wear states, LODs, submeshes) a stone-textured clone of that
         /// material itself, so each submesh (wood planks, iron bands, ...) keeps its own shader setup.
         /// </summary>
         public static void ApplyStoneMaterial(GameObject clone)
         {
+            BuildStoneGeometry(clone);
             LogWearStates(clone, "before material swap");
             try
             {
-                GetCarvedStoneTexture();
+                GetStoneTextures();
                 int swapped = 0;
                 var seen = new List<string>();
                 foreach (var r in clone.GetComponentsInChildren<Renderer>(true))
@@ -381,7 +866,7 @@ namespace SupplyBarrels
                     r.sharedMaterials = repl;
                     swapped++;
                 }
-                Plugin.Log?.LogInfo($"Stone Round Table: procedural carved-stone texture applied to {swapped} renderers (original materials: {string.Join(", ", seen)}).");
+                Plugin.Log?.LogInfo($"Stone Round Table: pixel-art granite stone material applied to {swapped} renderers (original materials: {string.Join(", ", seen)}).");
             }
             catch (Exception e) { Plugin.Log?.LogWarning($"Stone Round Table: stone material swap failed: {e.Message}"); }
 
@@ -398,7 +883,7 @@ namespace SupplyBarrels
             LogWearStates(clone, "after material swap");
         }
 
-        /// <summary>Shifts the rendered icon toward a cool grey stone tone so it reads as stone even at icon size.</summary>
+        /// <summary>Shifts the rendered icon toward a warm-neutral granite grey so it reads as stone even at icon size.</summary>
         public static Sprite TintIcon(Sprite icon)
         {
             try
@@ -411,12 +896,12 @@ namespace SupplyBarrels
                     var c = px[i];
                     if (c.a == 0) continue;
                     float lum = (0.299f * c.r + 0.587f * c.g + 0.114f * c.b) / 255f;
-                    // keep some of the original shading, desaturate toward grey with a slight blue cast
+                    // keep some of the original shading, desaturate toward a warm-neutral granite grey
                     float g = Mathf.Clamp01(lum * 0.85f + 0.08f);
                     px[i] = new Color32(
-                        (byte)Mathf.RoundToInt(Mathf.Lerp(c.r / 255f, g * 0.96f, 0.75f) * 255f),
-                        (byte)Mathf.RoundToInt(Mathf.Lerp(c.g / 255f, g * 0.98f, 0.75f) * 255f),
-                        (byte)Mathf.RoundToInt(Mathf.Lerp(c.b / 255f, Mathf.Min(1f, g * 1.04f), 0.75f) * 255f),
+                        (byte)Mathf.RoundToInt(Mathf.Lerp(c.r / 255f, Mathf.Min(1f, g * 1.02f), 0.75f) * 255f),
+                        (byte)Mathf.RoundToInt(Mathf.Lerp(c.g / 255f, g * 1.00f, 0.75f) * 255f),
+                        (byte)Mathf.RoundToInt(Mathf.Lerp(c.b / 255f, g * 0.95f, 0.75f) * 255f),
                         c.a);
                 }
                 var tex = new Texture2D(src.width, src.height, TextureFormat.RGBA32, false);
