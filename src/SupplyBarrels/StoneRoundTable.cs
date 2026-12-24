@@ -28,7 +28,25 @@ namespace SupplyBarrels
             return t == ItemDrop.ItemData.ItemType.OneHandedWeapon
                 || t == ItemDrop.ItemData.ItemType.TwoHandedWeapon
                 || t == ItemDrop.ItemData.ItemType.TwoHandedWeaponLeft
-                || t == ItemDrop.ItemData.ItemType.Bow;
+                || t == ItemDrop.ItemData.ItemType.Bow
+                || IsDisplayTool(item);
+        }
+
+        private static readonly string[] DisplayToolNames = { "hammer", "hoe", "pitchfork", "cultivator" };
+
+        /// <summary>
+        /// Hammers, hoes, cultivators and pitchforks (vanilla Hammer, Hoe, Cultivator, plus modded ones) may also be
+        /// laid on the Stone Round Table. Matched by the prefab name or m_shared.m_name, case-insensitive, whatever the item type.
+        /// </summary>
+        private static bool IsDisplayTool(ItemDrop.ItemData item)
+        {
+            string prefab = BarrelLookup.ItemPrefabName(item) ?? "";
+            string shared = item.m_shared?.m_name ?? "";
+            foreach (var k in DisplayToolNames)
+                if (prefab.IndexOf(k, StringComparison.OrdinalIgnoreCase) >= 0
+                    || shared.IndexOf(k, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            return false;
         }
 
         private static GameObject FindPrefabAsset(string name)

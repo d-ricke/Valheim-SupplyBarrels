@@ -1384,15 +1384,16 @@ namespace SupplyBarrels
         // Axes (stone axe, flint axe, bronze/iron/black metal axes, Battleaxe, ...) have a head that sticks out sideways,
         // so their bounding box does not reliably show which way the handle runs; on the radial tables they can end up
         // lying along the rim. Deterministic fix: turn axes +90 degrees (clockwise as viewed from above) so the handle
-        // faces the outer edge. Pickaxes are excluded.
+        // faces the outer edge. Pickaxes are included as well (same 180 degree total).
 
         private static readonly HashSet<string> StoneRingLogged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         private static bool IsAxePrefab(string prefabName)
         {
             string n = prefabName ?? "";
-            return n.IndexOf("axe", StringComparison.OrdinalIgnoreCase) >= 0
-                && n.IndexOf("pickaxe", StringComparison.OrdinalIgnoreCase) < 0;
+            // Pickaxes included too: PickaxeIron (layFlat=False, longAxisX=True, totalYawOffset=90) needed +90 clockwise,
+            // so pickaxes get the same 180 total as axes and spears.
+            return n.IndexOf("axe", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         /// <summary>
@@ -1412,8 +1413,22 @@ namespace SupplyBarrels
             // Axes and spears: total extra yaw 180 (this value plus the +90 the already-flat branch adds for longAxisX).
             // Evidence: SpearWood (layFlat=False, longAxisX=False, total 0) lay point-outward / butt-inward, backwards.
             if (!IsAxePrefab(prefabName) && !IsSpearPrefab(prefabName)) return 0f;
-            if (!layFlat && longAxisX) return 90f;
-            return 180f;
+            float yaw = (!layFlat && longAxisX) ? 90f : 180f;
+            // Axes other than AxeEarly and pickaxes: turn 7.5 degrees counter-clockwise (negative Y yaw),
+            // so their total yaw offset is 172.5 (longAxisX already-flat: 82.5 + 90; otherwise 172.5).
+            if (IsLaterAxePrefab(prefabName)) yaw -= AxeCcwTrim;
+            return yaw;
+        }
+
+        private const float AxeCcwTrim = 7.5f;
+
+        /// <summary>Axes whose name contains "axe" but not "early" and not "pickaxe" (AxeWood, AxeFlint, AxeBronze, ...).</summary>
+        private static bool IsLaterAxePrefab(string prefabName)
+        {
+            string n = prefabName ?? "";
+            return n.IndexOf("axe", StringComparison.OrdinalIgnoreCase) >= 0
+                && n.IndexOf("early", StringComparison.OrdinalIgnoreCase) < 0
+                && n.IndexOf("pickaxe", StringComparison.OrdinalIgnoreCase) < 0;
         }
 
         // ---- Stone Round Table: count-based radial weapon display ----
