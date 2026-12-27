@@ -171,6 +171,7 @@ namespace SupplyBarrels
             piece.m_cultivatedGroundOnly = false;
             piece.m_inCeilingOnly = false;
             piece.m_notOnFloor = true;
+            piece.m_notOnTiltingSurface = false; // piece_chest_wood sets this; with m_notOnFloor it would reject walls too
             piece.m_noClipping = true;
             piece.m_noInWater = true;
         }
@@ -316,11 +317,13 @@ namespace SupplyBarrels
                 r.enabled = false;
                 hidden++;
             }
+            // Destroy (not just disable) the chest's inherited colliders, before our ColliderName boxes are added,
+            // so ghost-clipping checks cannot hit them.
             int disabledCols = 0;
             foreach (var c in clone.GetComponentsInChildren<Collider>(true))
             {
                 if (c == null) continue;
-                c.enabled = false;
+                UnityEngine.Object.DestroyImmediate(c);
                 disabledCols++;
             }
             // Remove snap points inherited from the chest so only our four remain.
@@ -404,7 +407,7 @@ namespace SupplyBarrels
             }
             catch (Exception e) { Plugin.Log?.LogWarning($"{DisplayName}: could not set wear type: {e.Message}"); }
 
-            Plugin.Log?.LogInfo($"{DisplayName}: hid {hidden} chest renderers, disabled {disabledCols} chest colliders, removed {removedSnaps} inherited snap points; " +
+            Plugin.Log?.LogInfo($"{DisplayName}: hid {hidden} chest renderers, removed {disabledCols} chest colliders, removed {removedSnaps} inherited snap points; " +
                                 $"frame {frameMesh.vertexCount} verts, {layout.Count} arrows + {layout.Count} bolts; layer {layer}({LayerMask.LayerToName(layer)}); " +
                                 $"wood {(fineWood != null && fineWood.shader != null ? fineWood.shader.name : "none")}.");
         }

@@ -89,6 +89,14 @@ namespace SupplyBarrels
             if (Known.TryGetValue(inv, out var rt)) return rt;
             if (NotOurs.TryGetValue(inv, out _)) return null;
 
+            // Player inventories are never ours. Answer without scanning every Container on each
+            // pickup / Craft From Containers pull, and remember it.
+            if (IsPlayerInventory(inv))
+            {
+                NotOurs.Add(inv, Marker);
+                return null;
+            }
+
             foreach (var c in UnityEngine.Resources.FindObjectsOfTypeAll<Container>())
             {
                 if (c == null) continue;
@@ -110,6 +118,40 @@ namespace SupplyBarrels
                 return null;
             }
             return null;
+        }
+
+        private static bool IsPlayerInventory(Inventory inv)
+        {
+            try
+            {
+                var local = Player.m_localPlayer;
+                if (local != null && ReferenceEquals(local.GetInventory(), inv)) return true;
+                var players = Player.GetAllPlayers();
+                if (players != null)
+                {
+                    for (int i = 0; i < players.Count; i++)
+                    {
+                        var p = players[i];
+                        if (p != null && ReferenceEquals(p.GetInventory(), inv)) return true;
+                    }
+                }
+            }
+            catch (Exception) { }
+            return false;
+        }
+
+        /// <summary>Sets container.m_width on the sb_* container that owns this inventory, if it is narrower.</summary>
+        public static void WidenContainer(Inventory inv, int w)
+        {
+            foreach (var c in UnityEngine.Resources.FindObjectsOfTypeAll<Container>())
+            {
+                if (c == null) continue;
+                Inventory ci;
+                try { ci = c.GetInventory(); } catch (Exception) { continue; }
+                if (!ReferenceEquals(ci, inv)) continue;
+                if (ForContainer(c) != null && c.m_width < w) c.m_width = w;
+                return;
+            }
         }
 
         public static string ItemPrefabName(ItemDrop.ItemData item)
@@ -319,6 +361,44 @@ namespace SupplyBarrels
             }
             private static void Prefix() { try { _loadingDepth++; } catch (Exception) { } }
             private static void Finalizer() { try { if (_loadingDepth > 0) _loadingDepth--; } catch (Exception) { } }
+        }
+
+        /// <summary>
+        /// Safe column load: Valheim 1.0's Inventory.Load adds each saved item through the private
+        /// AddItem(ItemDrop.ItemData, int amount, int x, int y, bool skipValidPositionCheck), which rejects
+        /// x >= m_width (rows past m_height are kept because Load passes skipValidPositionCheck = true).
+        /// If a peer's synced Columns value is narrower than the one the items were stored with, widen our
+        /// sb_* container to fit the saved item before that check, so nothing stored is dropped.
+        /// </summary>
+        [HarmonyPatch]
+        private static class Inventory_AddItemAtPosition_Load
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                return AccessTools.GetDeclaredMethods(typeof(Inventory))
+                    .Where(m => m.Name == nameof(Inventory.AddItem)
+                             && m.GetParameters().Any(p => p.ParameterType == typeof(bool))
+                             && m.GetParameters()[0].ParameterType == typeof(ItemDrop.ItemData)
+                             && m.GetParameters()[2].ParameterType == typeof(int)
+                             && m.GetParameters()[4].ParameterType == typeof(bool));
+            }
+            // Valheim 1.0: private bool AddItem(ItemDrop.ItemData item, int amount, int x, int y, bool skipValidPositionCheck = false)
+            private static void Prefix(Inventory __instance, int x)
+            {
+                try
+                {
+                    if (_loadingDepth <= 0 || __instance == null || x < 0) return;
+                    if (x < __instance.GetWidth()) return;
+                    if (BarrelLookup.ForInventory(__instance) == null) return;
+                    int w = x + 1;
+                    InvFields.SetSize(__instance, w, __instance.GetHeight());
+                    BarrelLookup.WidenContainer(__instance, w);
+                }
+                catch (Exception e)
+                {
+                    Plugin.Log?.LogError($"SupplyBarrels: saved-item column widen failed (ignored): {e}");
+                }
+            }
         }
 
         [HarmonyPatch]

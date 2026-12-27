@@ -250,6 +250,7 @@ namespace SupplyBarrels
             if (def.Wall)
             {
                 piece.m_notOnFloor = true;
+                piece.m_notOnTiltingSurface = false; // piece_chest_wood sets this; with m_notOnFloor it would reject walls too
                 piece.m_noClipping = true;
                 piece.m_noInWater = true;
             }
@@ -316,11 +317,13 @@ namespace SupplyBarrels
                 r.enabled = false;
                 hidden++;
             }
+            // Destroy (not just disable) the chest's inherited colliders, before our ColliderName boxes are added,
+            // so ghost-clipping checks cannot hit them.
             int disabledCols = 0;
             foreach (var c in clone.GetComponentsInChildren<Collider>(true))
             {
                 if (c == null) continue;
-                c.enabled = false;
+                UnityEngine.Object.DestroyImmediate(c);
                 disabledCols++;
             }
             container.m_open = null;
@@ -380,7 +383,7 @@ namespace SupplyBarrels
             }
             catch (Exception e) { Plugin.Log?.LogWarning($"{def.DisplayName}: could not set wear type: {e.Message}"); }
 
-            Plugin.Log?.LogInfo($"{def.DisplayName}: hid {hidden} chest renderers, disabled {disabledCols} chest colliders; " +
+            Plugin.Log?.LogInfo($"{def.DisplayName}: hid {hidden} chest renderers, removed {disabledCols} chest colliders; " +
                                 $"frame {frameMesh.vertexCount} verts; layer {layer}({LayerMask.LayerToName(layer)}); " +
                                 $"wood {(wood != null && wood.shader != null ? wood.shader.name : "none")}.");
         }

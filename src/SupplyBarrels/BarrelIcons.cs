@@ -30,6 +30,9 @@ namespace SupplyBarrels
             GameObject proxy = null;
             try
             {
+                // Dedicated servers run without a graphics device; skip icon rendering and use the item icon.
+                if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return null;
+
                 proxy = BuildProxy(barrel);
                 if (proxy == null) return null;
                 var req = new RenderManager.RenderRequest(proxy)

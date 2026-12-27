@@ -153,6 +153,18 @@ namespace SupplyBarrels
                 piece.m_name = DisplayName;
                 piece.m_description = "A wall shelf for potions and meads.";
                 piece.m_enabled = rt.Enabled.Value;
+                if (!odin)
+                {
+                    // Chest fallback: apply the same wall-placement flags as OH_Spice_Shelf.
+                    piece.m_groundPiece = false;
+                    piece.m_groundOnly = false;
+                    piece.m_cultivatedGroundOnly = false;
+                    piece.m_inCeilingOnly = false;
+                    piece.m_notOnFloor = true;
+                    piece.m_notOnTiltingSurface = false;
+                    piece.m_noClipping = true;
+                    piece.m_noInWater = true;
+                }
             }
 
             if (odin)
