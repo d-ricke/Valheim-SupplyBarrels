@@ -335,9 +335,10 @@ namespace SupplyBarrels
             parts.Logs = logs.transform;
             _holders.Add(parts);
             var layout = LogLayout();
-            for (int i = 0; i < layout.Count; i++)
+            int slotCount = Mathf.Max(layout.Count, LogCount);
+            for (int i = 0; i < slotCount; i++)
             {
-                var L = layout[i];
+                var L = layout[i % layout.Count];
                 var mesh = BuildLogMesh(L.HalfLen, L.Radius, L.Seed);
                 _logMeshes.Add(mesh);
                 var go = new GameObject("sb_log_" + i.ToString("00"));
@@ -414,15 +415,15 @@ namespace SupplyBarrels
             var list = new List<LogPlacement>();
             PlanStack();
             float mul = _woodReady ? VisualMul() : 1f;
-            float pitchZ = _packD * PackFactor * mul;
-            float pitchY = _packH * PackFactor * mul;
+            float pitchZ = _nestD * mul;
+            float pitchY = _nestH * mul;
             int i = 0;
-            for (int layer = 0; layer < _layers; layer++)
+            for (int layer = 0; layer < _nestLayers; layer++)
             {
-                float y = _bedTop + _packH * 0.5f * mul + layer * pitchY;
-                for (int j = 0; j < _depth; j++, i++)
+                float y = _bedTop + _nestH * 0.5f * mul + layer * pitchY;
+                for (int j = 0; j < _nestDepth; j++, i++)
                 {
-                    float z = (j - (_depth - 1) * 0.5f) * pitchZ;
+                    float z = (j - (_nestDepth - 1) * 0.5f) * pitchZ;
                     var p = new LogPlacement
                     {
                         HalfLen = (_woodReady ? _refLenUse * 0.5f * mul : LogHalfLen),
@@ -1240,6 +1241,8 @@ namespace SupplyBarrels
             public Quaternion BaseRot;
             public Vector3 BaseScale;
             public Vector3 Size;          // x = length, y = height, z = depth, at 1:1
+            public Vector3 Body;          // middle-section size (ends excluded), at 1:1
+            public float FlatRoll;        // roll applied so the flat split face points up
         }
 
         private sealed class HolderParts
@@ -1275,6 +1278,13 @@ namespace SupplyBarrels
         private static int _depth = 3, _layers = 4;
         private static float _bedTop = BedTop;
         private static float _frameTop = 0.85f, _frameHalfD = 0.25f, _supportX = 0.405f;
+        // 0.0.22: the frame keeps the 0.0.21 plan (_depth/_layers/_packH/_packD); the quarters themselves are nested
+        // tighter (split quarters are thin in the middle and curl at the ends, so their AABB overstates the spacing).
+        private static float _nestH = OldLogDia, _nestD = OldLogDia;
+        private static int _nestDepth = 3, _nestLayers = 4;
+        private const float NestMinFrac = 0.60f;    // never closer than 60% of the AABB (avoid heavy interpenetration)
+        private const float NestMaxFrac = 0.92f;    // always at least a little tighter than the AABB
+        private const int MaxSlots = 24;
         private static float _plannedMul = -1f;
         private static bool _plannedReady;
 
@@ -1318,7 +1328,11 @@ namespace SupplyBarrels
                     try { prefab = ObjectDB.instance.GetItemPrefab(name); } catch (Exception) { }
                     if (prefab != null)
                     {
-                        try { wv.Template = BuildWoodTemplate(prefab, name, out wv.Size); }
+                        try
+                        {
+                            wv.Template = BuildWoodTemplate(prefab, name, out wv.Size);
+                            if (wv.Template != null) FinishWoodTemplate(wv);
+                        }
                         catch (Exception e) { Plugin.Log?.LogWarning($"Wood Holder: could not prepare {name} visual: {e.Message}"); wv.Template = null; }
                     }
                     if (wv.Template != null)
@@ -1329,7 +1343,7 @@ namespace SupplyBarrels
                         maxLen = Mathf.Max(maxLen, wv.Size.x);
                         maxH = Mathf.Max(maxH, wv.Size.y);
                         maxD = Mathf.Max(maxD, wv.Size.z);
-                        report.Append($" {name}={wv.Size.x:0.###}x{wv.Size.y:0.###}x{wv.Size.z:0.###}");
+                        report.Append($" {name}={wv.Size.x:0.###}x{wv.Size.y:0.###}x{wv.Size.z:0.###} (body {wv.Body.y:0.###}h x {wv.Body.z:0.###}d, roll {wv.FlatRoll:0})");
                     }
                     else report.Append($" {name}=fallback");
                     _woodVisuals[name] = wv;
@@ -1519,6 +1533,16 @@ namespace SupplyBarrels
             _packH = Mathf.Max(0.02f, Median(hs));
             _packD = Mathf.Max(0.02f, Median(ds));
             _refLenUse = Mathf.Max(0.05f, Median(ls));
+            var nh = new List<float>(); var nd = new List<float>();
+            foreach (var wv in _woodVisuals.Values)
+            {
+                if (wv.Template == null) continue;
+                nh.Add(wv.Body.y > 0.005f ? wv.Body.y : wv.Size.y);
+                nd.Add(wv.Body.z > 0.005f ? wv.Body.z : wv.Size.z);
+            }
+            nh.Sort(); nd.Sort();
+            _nestH = Mathf.Clamp(Median(nh) * 0.97f, _packH * NestMinFrac, _packH * NestMaxFrac);
+            _nestD = Mathf.Clamp(Median(nd) * 0.97f, _packD * NestMinFrac, _packD * NestMaxFrac);
         }
 
         private static float Median(List<float> v)
@@ -1540,12 +1564,99 @@ namespace SupplyBarrels
             _layers = 4;
             while (_layers > 2 && _bedTop + _layers * pitchY > MaxStackTop) _layers--;
             _depth = 3 * pitchZ <= 1.0f ? 3 : 2;
+            // Frame plan above is unchanged from 0.0.21. Nest plan: same depth count, tighter pitch, and as many
+            // layers as fit inside the 0.0.21 stack height (capped by the 24 slots).
+            if (!_woodReady) { _nestH = _packH * PackFactor; _nestD = _packD * PackFactor; }
+            _nestDepth = _depth;
+            float stackH = _layers * pitchY;
+            float npY = Mathf.Max(0.01f, _nestH * mul);
+            _nestLayers = Mathf.Clamp(Mathf.FloorToInt(stackH / npY + 0.15f), _layers, Mathf.Max(_layers, MaxSlots / Mathf.Max(1, _nestDepth)));
+            while (_nestLayers > _layers && _bedTop + (_nestLayers - 1) * npY + _packH * mul > _bedTop + stackH + _packH * 0.5f * mul) _nestLayers--;
+        }
+
+        /// <summary>
+        /// 0.0.22: roll the aligned quarter around its long axis so the broad flat split face points up (as dropped
+        /// Wood lies), then measure the middle-section body size used for nesting.
+        /// </summary>
+        private static void FinishWoodTemplate(WoodVisual wv)
+        {
+            var vis = wv.Template;
+            var pts = new List<Vector3>();
+            var toRoot = _templateRoot.transform.worldToLocalMatrix;
+            bool have = CollectWoodPoints(vis, toRoot, pts);
+            wv.Body = wv.Size;
+            if (!have) return;
+            Quaternion start = vis.transform.localRotation;
+            float bestScore = float.NegativeInfinity, bestAng = 0f;
+            for (int step = 0; step < 72; step++)
+            {
+                float ang = step * 5f;
+                vis.transform.localRotation = Quaternion.Euler(ang, 0f, 0f) * start;
+                if (!MeasureWood(vis, _templateRoot.transform.worldToLocalMatrix, pts, out var b, out have) || !have) continue;
+                if (b.size.y > b.size.z * 1.08f) continue;   // keep it lying flat
+                float score = TopFlatness(pts, b);
+                if (score > bestScore + 1e-4f) { bestScore = score; bestAng = ang; }
+            }
+            vis.transform.localRotation = Quaternion.Euler(bestAng, 0f, 0f) * start;
+            wv.FlatRoll = bestAng;
+            if (!MeasureWood(vis, _templateRoot.transform.worldToLocalMatrix, pts, out var bb, out have)) return;
+            vis.transform.localPosition -= bb.center;
+            if (!MeasureWood(vis, _templateRoot.transform.worldToLocalMatrix, pts, out bb, out have)) return;
+            wv.Size = bb.size;
+            wv.Body = have ? MeasureBody(pts, bb) : bb.size;
+        }
+
+        /// <summary>How flat and wide the upward-facing surface is: share of depth bins whose top is near the highest point.</summary>
+        private static float TopFlatness(List<Vector3> pts, Bounds b)
+        {
+            const int bins = 16;
+            var top = new float[bins];
+            var hit = new bool[bins];
+            for (int i = 0; i < bins; i++) top[i] = float.NegativeInfinity;
+            float x0 = b.center.x - b.extents.x * 0.45f, x1 = b.center.x + b.extents.x * 0.45f;
+            float zmin = b.min.z, zspan = Mathf.Max(1e-4f, b.size.z);
+            foreach (var p in pts)
+            {
+                if (p.x < x0 || p.x > x1) continue;
+                int k = Mathf.Clamp((int)((p.z - zmin) / zspan * bins), 0, bins - 1);
+                if (p.y > top[k]) top[k] = p.y;
+                hit[k] = true;
+            }
+            float tol = Mathf.Max(0.004f, b.size.y * 0.10f);
+            int near = 0, used = 0, first = -1, last = -1;
+            for (int k = 0; k < bins; k++)
+            {
+                if (!hit[k]) continue;
+                used++;
+                if (b.max.y - top[k] <= tol) { near++; if (first < 0) first = k; last = k; }
+            }
+            if (used == 0) return 0f;
+            float frac = near / (float)used;
+            float width = first < 0 ? 0f : (last - first + 1) / (float)bins;
+            return frac * 0.65f + width * 0.35f;
+        }
+
+        /// <summary>Cross-section size of the middle half of the piece (the curled ends are excluded).</summary>
+        private static Vector3 MeasureBody(List<Vector3> pts, Bounds b)
+        {
+            float x0 = b.center.x - b.size.x * 0.25f, x1 = b.center.x + b.size.x * 0.25f;
+            float minY = float.MaxValue, maxY = float.MinValue, minZ = float.MaxValue, maxZ = float.MinValue;
+            int n = 0;
+            foreach (var p in pts)
+            {
+                if (p.x < x0 || p.x > x1) continue;
+                n++;
+                if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+                if (p.z < minZ) minZ = p.z; if (p.z > maxZ) maxZ = p.z;
+            }
+            if (n < 8) return b.size;
+            return new Vector3(b.size.x, Mathf.Max(0.005f, maxY - minY), Mathf.Max(0.005f, maxZ - minZ));
         }
 
         internal static int VisibleLogs()
         {
             PlanStack();
-            return _depth * _layers;
+            return Mathf.Min(MaxSlots, _nestDepth * _nestLayers);
         }
 
         private static Mesh ScaledFrame(float sx, float sy, float sz)
@@ -1640,7 +1751,8 @@ namespace SupplyBarrels
             _layoutVersion++;
             Plugin.Log?.LogInfo($"Wood Holder: compact rack, logs {_depth} deep x {_layers} layers ({VisibleLogs()} shown when full), " +
                                 $"pack size {_packD:0.###} deep x {_packH:0.###} high, log length {_refLenUse:0.###}, supports at x=+/-{_supportX:0.###} " +
-                                $"(20%/80% of length), frame top {_frameTop:0.###}, scale {mul:0.##}.");
+                                $"(20%/80% of length), frame top {_frameTop:0.###}, scale {mul:0.##}; nested quarters {_nestDepth} deep x {_nestLayers} layers, " +
+                                $"nest pitch {_nestD:0.###} deep x {_nestH:0.###} high.");
         }
 
         private static void ApplyLayout(HolderParts hp, List<LogPlacement> layout, float mul)
@@ -1678,7 +1790,8 @@ namespace SupplyBarrels
         /// <summary>Centres the vanilla wood in its slot, then drops it so its bottom rests on the bottom of the packing cell.</summary>
         private static void PlaceVisual(Transform ch, WoodVisual wv, float mul)
         {
-            float dy = _woodReady ? (wv.Size.y - _packH) * 0.5f * mul : 0f;
+            float cellH = _woodReady ? _nestH : _packH;
+            float dy = _woodReady ? (wv.Size.y - cellH) * 0.5f * mul : 0f;
             ch.localPosition = wv.BasePos * mul + Vector3.up * dy;
             ch.localRotation = wv.BaseRot;
             ch.localScale = wv.BaseScale * mul;
