@@ -13,6 +13,20 @@ using UnityEngine;
 
 namespace SupplyBarrels
 {
+    internal enum PieceKind
+    {
+        Barrel = 0,
+        PotionShelf,
+        MaterialStack,
+        BanquetTable,
+        WaterBarrel,
+        WoodHolder,
+        WeaponRack,
+        ArrowQuiver,
+        IngotPallet,
+        EggCrate,
+    }
+
     internal sealed class BarrelDef
     {
         public string Prefab;
@@ -20,18 +34,22 @@ namespace SupplyBarrels
         public string Item;
         public int ItemAmount;
         public bool FromValharvest;
-        public bool IsPotionShelf;
-        public bool IsMaterialStack;
-        public bool IsBanquetTable;
-        public bool IsWaterBarrel;
-        public bool IsWoodHolder;
-        public bool IsWeaponRack;
-        public bool IsArrowQuiver;
-        public bool IsIngotPallet;
-        public bool IsEggCrate;
+        public PieceKind Kind;
         public int DefaultColumns;
         public int DefaultRows;
         public string DefaultCosts;
+
+        public bool IsPotionShelf => Kind == PieceKind.PotionShelf;
+        public bool IsMaterialStack => Kind == PieceKind.MaterialStack;
+        public bool IsBanquetTable => Kind == PieceKind.BanquetTable;
+        public bool IsWaterBarrel => Kind == PieceKind.WaterBarrel;
+        public bool IsWoodHolder => Kind == PieceKind.WoodHolder;
+        public bool IsWeaponRack => Kind == PieceKind.WeaponRack;
+        public bool IsArrowQuiver => Kind == PieceKind.ArrowQuiver;
+        public bool IsIngotPallet => Kind == PieceKind.IngotPallet;
+        public bool IsEggCrate => Kind == PieceKind.EggCrate;
+        public bool HasCustomGrid => IsBanquetTable || IsWoodHolder || IsIngotPallet || IsEggCrate || IsWeaponRack || IsArrowQuiver;
+        public bool SkipLegacySizeMigration => HasCustomGrid;
     }
 
     /// <summary>Same names and values as OdinsFoodBarrels' PieceManager "Build Table Category" dropdown.</summary>
@@ -79,14 +97,19 @@ namespace SupplyBarrels
     [BepInDependency(Jotunn.Main.ModGuid)]
     [BepInDependency("com.bepis.bepinex.configurationmanager", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(OdinFoodBarrelsGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency(ValharvestGuid, BepInDependency.DependencyFlags.SoftDependency)]
     [NetworkCompatibility(CompatibilityLevel.EveryoneMustHaveMod, VersionStrictness.Minor)]
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "com.daeth.supplybarrels";
         public const string PluginName = "SupplyBarrels";
-        public const string PluginVersion = "0.0.16";
+        public const string PluginVersion = "0.0.17";
         public const string Category = "Supply Barrels";
+        public const string CategoryStacks = "Supply Stacks";
+        public const string CategoryTables = "Display Tables";
+        public const string CategoryRacks = "Racks & Holders";
         internal const string OdinFoodBarrelsGuid = "gravebear.odinsfoodbarrels";
+        internal const string ValharvestGuid = "com.frenvius.Valharvest";
         internal const string OdinCarrotBarrel = "OH_Carrots";
 
         internal static ManualLogSource Log;
@@ -115,7 +138,7 @@ namespace SupplyBarrels
             new BarrelDef { Prefab = "sb_barrel_pepper",   DisplayName = "Pepper Barrel",          Item = "pepper",        ItemAmount = 10, FromValharvest = true },
             new BarrelDef { Prefab = "sb_barrel_rice",     DisplayName = "Rice Barrel",            Item = "rice",          ItemAmount = 10, FromValharvest = true },
             // Vanilla substances and drops
-            new BarrelDef { Prefab = "sb_barrel_resin",         DisplayName = "Resin Barrel",           Item = "Resin",         ItemAmount = 10 },
+            new BarrelDef { Prefab = "sb_barrel_resin",         DisplayName = "Resin Barrel",           Item = "Resin",         ItemAmount = 10, DefaultCosts = "Wood:12:True,Resin:10:True" },
             new BarrelDef { Prefab = "sb_barrel_greydwarfeye",  DisplayName = "Greydwarf Eye Barrel",   Item = "GreydwarfEye",  ItemAmount = 10 },
             new BarrelDef { Prefab = "sb_barrel_bonefragments", DisplayName = "Bone Fragments Barrel",  Item = "BoneFragments", ItemAmount = 10 },
             new BarrelDef { Prefab = "sb_barrel_coal",          DisplayName = "Coal Barrel",            Item = "Coal",          ItemAmount = 10 },
@@ -126,12 +149,12 @@ namespace SupplyBarrels
             new BarrelDef { Prefab = "sb_barrel_freezegland",   DisplayName = "Freeze Gland Barrel",    Item = "FreezeGland",   ItemAmount = 10 },
             new BarrelDef { Prefab = "sb_barrel_surtlingcore",  DisplayName = "Surtling Core Barrel",   Item = "SurtlingCore",  ItemAmount = 10 },
             new BarrelDef { Prefab = "sb_barrel_crystal",       DisplayName = "Crystal Barrel",         Item = "Crystal",       ItemAmount = 10 },
-            new BarrelDef { Prefab = "sb_barrel_flint",         DisplayName = "Flint Barrel",           Item = "Flint",         ItemAmount = 10 },
-            new BarrelDef { Prefab = "sb_barrel_feathers",      DisplayName = "Feathers Barrel",        Item = "Feathers",      ItemAmount = 10 },
+            new BarrelDef { Prefab = "sb_barrel_flint",         DisplayName = "Flint Barrel",           Item = "Flint",         ItemAmount = 10, DefaultCosts = "Wood:10:True,Flint:4:True" },
+            new BarrelDef { Prefab = "sb_barrel_feathers",      DisplayName = "Feathers Barrel",        Item = "Feathers",      ItemAmount = 10, DefaultCosts = "Wood:10:True,Feathers:6:True" },
             new BarrelDef { Prefab = "sb_barrel_bronzenails",   DisplayName = "Bronze Nails Barrel",    Item = "BronzeNails",   ItemAmount = 10 },
             new BarrelDef { Prefab = "sb_barrel_ironnails",     DisplayName = "Iron Nails Barrel",      Item = "IronNails",     ItemAmount = 10 },
             // Wall-mounted Potion Shelf built from OdinsFoodBarrels' Spice Shelf.
-            new BarrelDef { Prefab = PotionShelf.Prefab, DisplayName = PotionShelf.DisplayName, Item = "", ItemAmount = 0, IsPotionShelf = true, DefaultCosts = PotionShelf.DefaultCraftingCosts },
+            new BarrelDef { Prefab = PotionShelf.Prefab, DisplayName = PotionShelf.DisplayName, Item = "", ItemAmount = 0, Kind = PieceKind.PotionShelf, DefaultCosts = PotionShelf.DefaultCraftingCosts },
             // Water Barrel: OdinsFoodBarrels' larger (Cloudberry) barrel with a Water Well style surface.
             WaterBarrel.MakeDef(),
             // Wood Holders: 7 material tiers of the same firewood cradle; each stores wood and shows logs as it fills.
@@ -148,9 +171,9 @@ namespace SupplyBarrels
             Definitions.Add(IngotPallet.MakeDef());
             // Egg Crate: Valharvest Food Crate clone (4x2) showing a pyramid of eggs, 1-to-1 by default, up to 50.
             Definitions.Add(EggCrate.MakeDef());
-            // Banquet tables: vanilla tables turned into containers that accept any item; slot grids scale with tabletop area.
+            // Banquet tables: vanilla tables turned into food/mead/feast display containers; slot grids scale with tabletop area.
             foreach (var bt in BanquetTables.Definitions)
-                Definitions.Add(new BarrelDef { Prefab = bt.Prefab, DisplayName = bt.DisplayName, Item = "", IsBanquetTable = true,
+                Definitions.Add(new BarrelDef { Prefab = bt.Prefab, DisplayName = bt.DisplayName, Item = "", Kind = PieceKind.BanquetTable,
                     DefaultCosts = bt.DefaultCosts, DefaultColumns = bt.Columns, DefaultRows = bt.Rows });
         }
 
@@ -183,15 +206,15 @@ namespace SupplyBarrels
         private void BindConfig()
         {
             ShowVisualItems = Config.Bind("General", "Show Items On Top", true,
-                new ConfigDescription("Show a mound of the stored item in the open top of each barrel."));
+                new ConfigDescription("Show stored-item visuals on barrels, the Water Barrel, Wood Holders, banquet tables, racks, the Potion Shelf, Ingot Pallet and Egg Crate. Changes apply immediately."));
             EggCrateOneToOne = Config.Bind("Egg Crate", "Egg Crate 1:1 Mode", true,
                 "Egg Crate: on (default) = one egg shown in the pyramid for each egg stored (up to the 50-egg pyramid). Off = the pyramid fills proportionally to how full the crate is.");
             EggCrateOneToOne.SettingChanged += (_, __) => Safe(EggCrateDisplay.RefreshAll, "Egg Crate 1:1 Mode");
 
             VisualScale = Config.Bind("General", "Visual Item Scale", 1f,
-                new ConfigDescription("Multiplier for the size of the items shown in the barrels.", new AcceptableValueRange<float>(0.2f, 3f)));
-            ShowVisualItems.SettingChanged += (_, __) => { Safe(PotionShelfDisplay.RefreshAll, "Show Items On Top"); Safe(BanquetTableVisuals.RefreshAll, "Show Items On Top"); Safe(WeaponRackDisplay.RefreshAll, "Show Items On Top"); Safe(WallQuiverDisplay.RefreshAll, "Show Items On Top"); Safe(IngotPalletDisplay.RefreshAll, "Show Items On Top"); Safe(EggCrateDisplay.RefreshAll, "Show Items On Top"); };
-            VisualScale.SettingChanged += (_, __) => { Safe(PotionShelfDisplay.RefreshAll, "Visual Item Scale"); Safe(BanquetTableVisuals.RefreshAll, "Visual Item Scale"); Safe(WeaponRackDisplay.RefreshAll, "Visual Item Scale"); Safe(WallQuiverDisplay.RefreshAll, "Visual Item Scale"); Safe(IngotPalletDisplay.RefreshAll, "Visual Item Scale"); Safe(EggCrateDisplay.RefreshAll, "Visual Item Scale"); };
+                new ConfigDescription("Multiplier for the size of the items shown on storage pieces. Changes apply immediately.", new AcceptableValueRange<float>(0.2f, 3f)));
+            ShowVisualItems.SettingChanged += (_, __) => RefreshAllVisuals("Show Items On Top");
+            VisualScale.SettingChanged += (_, __) => RefreshAllVisuals("Visual Item Scale");
             FreeBanquetBuilds = Config.Bind("General", "Free Banquet Table Builds (Testing)", false,
                 new ConfigDescription("Testing only: when true, all four Banquet Tables and the Stone Round Table are free to build and need no crafting station, so they are available in the Hammer from the start. Set to false to restore each table's normal Crafting Costs and crafting station (Workbench or Stonecutter)."));
             FreeBanquetBuilds.SettingChanged += (_, __) => Safe(ApplyFreeBanquetBuilds, "Free Banquet Table Builds (Testing)");
@@ -204,7 +227,7 @@ namespace SupplyBarrels
 
             var allDefs = new List<BarrelDef>(Definitions);
             foreach (var sd in MaterialStacks.Definitions)
-                allDefs.Add(new BarrelDef { Prefab = sd.Prefab, DisplayName = sd.DisplayName, Item = sd.Item, IsMaterialStack = true, DefaultCosts = MaterialStacks.DefaultCosts(sd.Item) });
+                allDefs.Add(new BarrelDef { Prefab = sd.Prefab, DisplayName = sd.DisplayName, Item = sd.Item, Kind = PieceKind.MaterialStack, DefaultCosts = MaterialStacks.DefaultCosts(sd.Item) });
 
             foreach (var def in allDefs)
             {
@@ -221,7 +244,7 @@ namespace SupplyBarrels
                     Browsable = rt.TableCategory.Value == BuildTableCategory.Custom,
                     Category = sec
                 };
-                rt.CustomCategory = Config.Bind(sec, "Custom Build Category", Category,
+                rt.CustomCategory = Config.Bind(sec, "Custom Build Category", CategoryOf(def),
                     new ConfigDescription("", null, rt.CustomCategoryAttributes));
                 rt.MenuTags = Config.Bind(sec, "Build Menu Tags", def.IsMaterialStack ? Piece.UsageTagFlags.Misc : Piece.UsageTagFlags.Storage,
                     new ConfigDescription($"Tags {sec} is listed under in the build menu.", null,
@@ -242,7 +265,7 @@ namespace SupplyBarrels
                     new ConfigDescription(def.Prefab == StoneRoundTable.Prefab
                         ? $"{sec}: always weapons only (swords, axes, maces, knives, spears, polearms, bows, crossbows, staves). \"auto\" = any weapon; a comma-separated list of item prefab names limits it further to those weapons."
                         : def.IsBanquetTable
-                        ? $"{sec}: \"auto\" = any item (food, meads, trophies, materials, anything). Or a comma-separated list of item prefab names to limit the table to those items."
+                        ? $"{sec}: \"auto\" = food, fish, meads and feasts. Or a comma-separated list of item prefab names to limit the table to those items."
                         : def.IsWeaponRack
                         ? $"{sec}: \"auto\" = any normal weapon, shield, torch or tool (swords, axes, maces, knives, spears, polearms, bows, crossbows, staves, shields, torches, pickaxes, hammers, hoes, cultivators, scythes...). Or a comma-separated list of item prefab names to limit the rack to those items."
                         : def.IsEggCrate
@@ -273,12 +296,12 @@ namespace SupplyBarrels
             {
                 var rt = BarrelsByPrefab[def.Prefab];
                 string label = def.DisplayName;
-                rt.Columns = Config.Bind("Container Sizes", label + " - Columns", def.IsBanquetTable || def.IsWoodHolder || def.IsIngotPallet || def.IsEggCrate || (def.IsWeaponRack || def.IsArrowQuiver) ? def.DefaultColumns : DefaultColumns,
+                rt.Columns = Config.Bind("Container Sizes", label + " - Columns", def.HasCustomGrid ? def.DefaultColumns : DefaultColumns,
                     new ConfigDescription($"Number of columns (slots per row) in the {label} storage.", new AcceptableValueRange<int>(1, 8)));
-                rt.Rows = Config.Bind("Container Sizes", label + " - Rows", def.IsBanquetTable || def.IsWoodHolder || def.IsIngotPallet || def.IsEggCrate || (def.IsWeaponRack || def.IsArrowQuiver) ? def.DefaultRows : DefaultRows,
+                rt.Rows = Config.Bind("Container Sizes", label + " - Rows", def.HasCustomGrid ? def.DefaultRows : DefaultRows,
                     new ConfigDescription($"Number of rows in the {label} storage.", new AcceptableValueRange<int>(1, 20)));
-                if (!def.IsBanquetTable && !def.IsWoodHolder && !def.IsIngotPallet && !(def.IsWeaponRack || def.IsArrowQuiver) && legacyCols.HasValue && !savedKeys.Contains("Container Sizes|" + label + " - Columns")) rt.Columns.Value = legacyCols.Value;
-                if (!def.IsBanquetTable && !def.IsWoodHolder && !def.IsIngotPallet && !(def.IsWeaponRack || def.IsArrowQuiver) && legacyRows.HasValue && !savedKeys.Contains("Container Sizes|" + label + " - Rows")) rt.Rows.Value = legacyRows.Value;
+                if (!def.SkipLegacySizeMigration && legacyCols.HasValue && !savedKeys.Contains("Container Sizes|" + label + " - Columns")) rt.Columns.Value = legacyCols.Value;
+                if (!def.SkipLegacySizeMigration && legacyRows.HasValue && !savedKeys.Contains("Container Sizes|" + label + " - Rows")) rt.Rows.Value = legacyRows.Value;
                 rt.Columns.SettingChanged += (_, __) => Safe(ContainerSize.UpdateLive, "Columns");
                 rt.Rows.SettingChanged += (_, __) => Safe(ContainerSize.UpdateLive, "Rows");
             }
@@ -286,6 +309,43 @@ namespace SupplyBarrels
             MigrateBanquetSizes();
             MigrateStoneRoundTableSize();
             MigrateStoneRoundTableCosts();
+            MigrateBuildCategories();
+            MigrateWoodHolderBalance();
+            MigrateMeadowsBarrelCosts();
+        }
+
+        internal static string CategoryOf(BarrelDef def)
+        {
+            if (def == null) return Category;
+            switch (def.Kind)
+            {
+                case PieceKind.MaterialStack:
+                case PieceKind.IngotPallet:
+                case PieceKind.EggCrate:
+                    return CategoryStacks;
+                case PieceKind.BanquetTable:
+                    return CategoryTables;
+                case PieceKind.PotionShelf:
+                case PieceKind.WoodHolder:
+                case PieceKind.WeaponRack:
+                case PieceKind.ArrowQuiver:
+                    return CategoryRacks;
+                default:
+                    return Category;
+            }
+        }
+
+        private static void RefreshAllVisuals(string what)
+        {
+            Safe(PotionShelfDisplay.RefreshAll, what);
+            Safe(BanquetTableVisuals.RefreshAll, what);
+            Safe(WeaponRackDisplay.RefreshAll, what);
+            Safe(WallQuiverDisplay.RefreshAll, what);
+            Safe(IngotPalletDisplay.RefreshAll, what);
+            Safe(EggCrateDisplay.RefreshAll, what);
+            Safe(BronzeWoodHolderDisplay.RefreshAll, what);
+            Safe(Visuals.RefreshLiveBarrels, what);
+            Safe(WaterBarrel.RefreshLive, what);
         }
 
         /// <summary>
@@ -361,6 +421,89 @@ namespace SupplyBarrels
                 done.Value = 2;
             }
             catch (Exception e) { Log?.LogWarning($"SupplyBarrels: Stone Round Table size update skipped: {e.Message}"); }
+        }
+
+        /// <summary>
+        /// One-time move of pieces whose Custom Build Category is still the old single "Supply Barrels" tab
+        /// onto the 0.0.17 Hammer tabs. Custom category names chosen by the player are kept.
+        /// </summary>
+        private void MigrateBuildCategories()
+        {
+            try
+            {
+                var done = Config.Bind("General", "Build Category Version", 1,
+                    new ConfigDescription("Internal: tracks the one-time Hammer tab split. Leave as is.", null,
+                        new ConfigurationManagerAttributes { Browsable = false }));
+                if (done.Value >= 2) return;
+                foreach (var rt in BarrelsByPrefab.Values.Concat(MaterialStacks.StacksByPrefab.Values))
+                {
+                    if (rt?.CustomCategory == null || rt.Def == null) continue;
+                    string next = CategoryOf(rt.Def);
+                    if ((rt.CustomCategory.Value ?? "") == Category && next != Category)
+                    {
+                        rt.CustomCategory.Value = next;
+                    }
+                }
+                done.Value = 2;
+            }
+            catch (Exception e) { Log?.LogWarning($"SupplyBarrels: build category update skipped: {e.Message}"); }
+        }
+
+        /// <summary>
+        /// One-time move of Wood Holder slot grids that still equal the 0.0.16 defaults to the tighter 0.0.17 defaults.
+        /// Custom sizes are kept.
+        /// </summary>
+        private void MigrateWoodHolderBalance()
+        {
+            try
+            {
+                var done = Config.Bind("General", "Wood Holder Balance Version", 1,
+                    new ConfigDescription("Internal: tracks the one-time Wood Holder capacity update. Leave as is.", null,
+                        new ConfigurationManagerAttributes { Browsable = false }));
+                if (done.Value >= 2) return;
+                foreach (var prev in BronzeWoodHolder.PreviousDefaultSizes)
+                {
+                    if (!BarrelsByPrefab.TryGetValue(prev.Key, out var rt) || rt.Columns == null || rt.Rows == null) continue;
+                    var tier = BronzeWoodHolder.TierOf(prev.Key);
+                    if (tier == null) continue;
+                    if (rt.Columns.Value == prev.Value.x && rt.Rows.Value == prev.Value.y
+                        && (prev.Value.x != tier.Columns || prev.Value.y != tier.Rows))
+                    {
+                        Log?.LogInfo($"{tier.DisplayName}: slot grid {prev.Value.x}x{prev.Value.y} updated to {tier.Columns}x{tier.Rows}.");
+                        rt.Columns.Value = tier.Columns;
+                        rt.Rows.Value = tier.Rows;
+                    }
+                }
+                done.Value = 2;
+            }
+            catch (Exception e) { Log?.LogWarning($"SupplyBarrels: Wood Holder balance update skipped: {e.Message}"); }
+        }
+
+        /// <summary>
+        /// One-time move of Flint, Feathers and Resin barrel recipes that still equal the old bronze-nail default
+        /// to the Meadows / early Black Forest recipes. Custom costs are kept.
+        /// </summary>
+        private void MigrateMeadowsBarrelCosts()
+        {
+            try
+            {
+                var done = Config.Bind("General", "Meadows Barrel Cost Version", 1,
+                    new ConfigDescription("Internal: tracks the one-time early-barrel recipe update. Leave as is.", null,
+                        new ConfigurationManagerAttributes { Browsable = false }));
+                if (done.Value >= 2) return;
+                foreach (var prefab in new[] { "sb_barrel_flint", "sb_barrel_feathers", "sb_barrel_resin" })
+                {
+                    if (!BarrelsByPrefab.TryGetValue(prefab, out var rt) || rt.CraftingCosts == null || rt.Def == null) continue;
+                    if ((rt.CraftingCosts.Value ?? "").Replace(" ", "") == DefaultCraftingCosts.Replace(" ", "")
+                        && !string.IsNullOrEmpty(rt.Def.DefaultCosts))
+                    {
+                        Log?.LogInfo($"{rt.Def.DisplayName}: Crafting Costs updated to '{rt.Def.DefaultCosts}'.");
+                        rt.CraftingCosts.Value = rt.Def.DefaultCosts;
+                    }
+                }
+                done.Value = 2;
+            }
+            catch (Exception e) { Log?.LogWarning($"SupplyBarrels: early barrel cost update skipped: {e.Message}"); }
         }
 
         private static void Safe(Action action, string what)
@@ -676,7 +819,7 @@ namespace SupplyBarrels
             int made = 0;
             foreach (var def in Definitions)
             {
-                if (def.IsPotionShelf || def.IsWoodHolder || def.IsWeaponRack || def.IsArrowQuiver || def.IsIngotPallet || def.IsEggCrate) continue;
+                if (def.IsPotionShelf || def.IsWaterBarrel || def.IsWoodHolder || def.IsWeaponRack || def.IsArrowQuiver || def.IsIngotPallet || def.IsEggCrate) continue;
                 if (_registeredPrefabs.Contains(def.Prefab)) continue;
                 var rt = BarrelsByPrefab[def.Prefab];
                 GameObject itemPrefab = FindItemPrefab(def.Item);
@@ -927,14 +1070,22 @@ namespace SupplyBarrels
                 Name = def.DisplayName,
                 Description = piece != null ? piece.m_description : "",
                 PieceTable = PieceTables.Hammer,
-                Category = Category,
+                Category = CategoryOf(def),
                 Icon = icon,
                 Enabled = rt.Enabled.Value,
             };
-            // Every barrel costs 15 Bronze Nails + 6 Fine Wood (set Dec 23, 2026), fully refunded on removal.
+            // Most barrels cost 15 Bronze Nails + 6 Fine Wood, fully refunded on removal.
+            // Flint, Feathers and Resin use Meadows / early Black Forest recipes (see DefaultCosts).
             cfg.CraftingStation = CraftingStations.Workbench; // piece_workbench
-            cfg.AddRequirement("BronzeNails", 15, true);
-            cfg.AddRequirement("FineWood", 6, true);
+            foreach (var part in (def.DefaultCosts ?? DefaultCraftingCosts).Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var bits = part.Split(':');
+                int amount = 1;
+                if (bits.Length > 1) int.TryParse(bits[1].Trim(), out amount);
+                bool recover = true;
+                if (bits.Length > 2) bool.TryParse(bits[2].Trim(), out recover);
+                cfg.AddRequirement(bits[0].Trim(), amount, recover);
+            }
 
             var customPiece = new CustomPiece(clone, false, cfg);
             bool ok = PieceManager.Instance.AddPiece(customPiece);
@@ -950,7 +1101,7 @@ namespace SupplyBarrels
             {
                 try
                 {
-                    PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Category);
+                    PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, CategoryOf(def));
                 }
                 catch (Exception e)
                 {

@@ -74,7 +74,7 @@ namespace SupplyBarrels
                 list.Add(new BarrelDef
                 {
                     Prefab = d.Prefab, DisplayName = d.DisplayName, Item = AutoAllowed, ItemAmount = 0,
-                    IsWeaponRack = true, DefaultCosts = d.Costs, DefaultColumns = d.Columns, DefaultRows = d.Rows,
+                    Kind = PieceKind.WeaponRack, DefaultCosts = d.Costs, DefaultColumns = d.Columns, DefaultRows = d.Rows,
                 });
             return list;
         }
@@ -133,22 +133,7 @@ namespace SupplyBarrels
 
         // ------------------------------------------------------------------ registration
 
-        private static GameObject FindPrefabAsset(string name)
-        {
-            var go = PrefabManager.Instance.GetPrefab(name);
-            if (go != null) return go;
-            try
-            {
-                foreach (var c in Resources.FindObjectsOfTypeAll<GameObject>())
-                {
-                    if (c == null || c.name != name || c.scene.IsValid()) continue;
-                    if (c.GetComponent<Container>() == null || c.GetComponent<Piece>() == null) continue;
-                    return c;
-                }
-            }
-            catch (Exception e) { Plugin.Log?.LogWarning($"SupplyBarrels: search for {name} failed: {e.Message}"); }
-            return null;
-        }
+        private static GameObject FindPrefabAsset(string name) => PrefabUtil.FindPrefabAsset(name, true, true);
 
         public static bool Register(BarrelRuntime rt, bool inMainScene)
         {
@@ -204,7 +189,7 @@ namespace SupplyBarrels
                 Name = def.DisplayName,
                 Description = def.Description,
                 PieceTable = PieceTables.Hammer,
-                Category = Plugin.Category,
+                Category = Plugin.CategoryOf(rt.Def),
                 Icon = icon,
                 Enabled = rt.Enabled.Value,
                 CraftingStation = CraftingStations.Workbench,
@@ -233,7 +218,7 @@ namespace SupplyBarrels
 
             if (inMainScene)
             {
-                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.Category); }
+                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.CategoryOf(rt.Def)); }
                 catch (Exception e) { Plugin.Log?.LogWarning($"Late PieceTable registration note for {def.Prefab}: {e.Message}"); }
             }
             Plugin.Log?.LogInfo($"{def.DisplayName} registered (base: {baseName}, {container.m_width}x{container.m_height}, station piece_workbench, cost {def.Costs}, icon {(icon != null ? "rendered" : "missing")}).");
@@ -259,18 +244,7 @@ namespace SupplyBarrels
             }
         }
 
-        private static CraftingStation FindStation(string prefabName)
-        {
-            try
-            {
-                var go = PrefabManager.Instance.GetPrefab(prefabName);
-                if (go == null)
-                    foreach (var c in Resources.FindObjectsOfTypeAll<CraftingStation>())
-                        if (c != null && c.gameObject.name == prefabName) { go = c.gameObject; break; }
-                return go != null ? go.GetComponent<CraftingStation>() : null;
-            }
-            catch (Exception) { return null; }
-        }
+        private static CraftingStation FindStation(string prefabName) => PrefabUtil.FindStation(prefabName);
 
         // ------------------------------------------------------------------ prefab build
 
@@ -630,32 +604,7 @@ namespace SupplyBarrels
 
         // ------------------------------------------------------------------ materials & textures
 
-        private static bool Is2DShaderProperty(Material m, string slot)
-        {
-            try
-            {
-                var sh = m.shader;
-                if (sh == null) return true;
-                int n = sh.GetPropertyCount();
-                for (int i = 0; i < n; i++)
-                {
-                    if (sh.GetPropertyName(i) != slot) continue;
-                    if (sh.GetPropertyType(i) != UnityEngine.Rendering.ShaderPropertyType.Texture) return false;
-                    return sh.GetPropertyTextureDimension(i) == UnityEngine.Rendering.TextureDimension.Tex2D;
-                }
-                return true;
-            }
-            catch (Exception) { return true; }
-        }
-
-        private static void SetIf2D(Material m, string slot, Texture tex)
-        {
-            if (!m.HasProperty(slot)) return;
-            if (!Is2DShaderProperty(m, slot)) return;
-            m.SetTexture(slot, tex);
-            m.SetTextureScale(slot, Vector2.one);
-            m.SetTextureOffset(slot, Vector2.zero);
-        }
+        private static void SetIf2D(Material m, string slot, Texture tex) => MaterialUtil.SetIf2D(m, slot, tex);
 
         private static readonly Dictionary<string, Material> _mats = new Dictionary<string, Material>(StringComparer.Ordinal);
 
@@ -857,6 +806,7 @@ namespace SupplyBarrels
             {
                 Live.Remove(this);
                 if (_inventory != null && _handler != null) _inventory.m_onChanged -= _handler;
+                if (_holder != null) DisplayUtil.ClearChildren(_holder);
             }
             catch (Exception) { }
         }
@@ -928,16 +878,7 @@ namespace SupplyBarrels
             return _holder;
         }
 
-        private static void Clear(Transform holder)
-        {
-            if (holder == null) return;
-            for (int i = holder.childCount - 1; i >= 0; i--)
-            {
-                var c = holder.GetChild(i);
-                c.gameObject.SetActive(false);
-                UnityEngine.Object.Destroy(c.gameObject);
-            }
-        }
+        private static void Clear(Transform holder) => DisplayUtil.ClearChildren(holder);
 
         private sealed class Entry
         {
@@ -1301,26 +1242,6 @@ namespace SupplyBarrels
 
             if (OrientLogged.Add(pname))
                 Plugin.Log?.LogInfo($"Weapon rack item: prefab={pname} kind={kind} natural.size={b0.size} verts={(havePts ? pts.Count : 0)} {detail}");
-        }
-    }
-
-    [HarmonyPatch(typeof(Container), "Awake")]
-    internal static class WeaponRack_Container_Awake
-    {
-        private static void Postfix(Container __instance)
-        {
-            try { __instance?.GetComponent<WeaponRackDisplay>()?.RefreshFromLoad(); }
-            catch (Exception e) { Plugin.Log?.LogError($"Weapon rack Container.Awake postfix failed (ignored): {e}"); }
-        }
-    }
-
-    [HarmonyPatch(typeof(Container), "Load")]
-    internal static class WeaponRack_Container_Load
-    {
-        private static void Postfix(Container __instance)
-        {
-            try { __instance?.GetComponent<WeaponRackDisplay>()?.RefreshFromLoad(); }
-            catch (Exception e) { Plugin.Log?.LogError($"Weapon rack Container.Load postfix failed (ignored): {e}"); }
         }
     }
 }

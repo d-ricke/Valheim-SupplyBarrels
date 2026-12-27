@@ -47,7 +47,7 @@ namespace SupplyBarrels
         public static BarrelDef MakeDef() => new BarrelDef
         {
             Prefab = Prefab, DisplayName = DisplayName, Item = AutoAllowed, ItemAmount = 0,
-            IsArrowQuiver = true, DefaultCosts = Costs, DefaultColumns = 1, DefaultRows = 1,
+            Kind = PieceKind.ArrowQuiver, DefaultCosts = Costs, DefaultColumns = 1, DefaultRows = 1,
         };
 
         public static bool IsQuiver(BarrelRuntime rt) => rt?.Def != null && rt.Def.IsArrowQuiver;
@@ -133,35 +133,9 @@ namespace SupplyBarrels
 
         // ------------------------------------------------------------------ registration
 
-        private static GameObject FindPrefabAsset(string name)
-        {
-            var go = PrefabManager.Instance.GetPrefab(name);
-            if (go != null) return go;
-            try
-            {
-                foreach (var c in Resources.FindObjectsOfTypeAll<GameObject>())
-                {
-                    if (c == null || c.name != name || c.scene.IsValid()) continue;
-                    if (c.GetComponent<Container>() == null || c.GetComponent<Piece>() == null) continue;
-                    return c;
-                }
-            }
-            catch (Exception e) { Plugin.Log?.LogWarning($"SupplyBarrels: search for {name} failed: {e.Message}"); }
-            return null;
-        }
+        private static GameObject FindPrefabAsset(string name) => PrefabUtil.FindPrefabAsset(name, true, true);
 
-        private static CraftingStation FindStation(string prefabName)
-        {
-            try
-            {
-                var go = PrefabManager.Instance.GetPrefab(prefabName);
-                if (go == null)
-                    foreach (var c in Resources.FindObjectsOfTypeAll<CraftingStation>())
-                        if (c != null && c.gameObject.name == prefabName) { go = c.gameObject; break; }
-                return go != null ? go.GetComponent<CraftingStation>() : null;
-            }
-            catch (Exception) { return null; }
-        }
+        private static CraftingStation FindStation(string prefabName) => PrefabUtil.FindStation(prefabName);
 
         /// <summary>Same wall-placement flags as the Potion Shelf and the Wall Weapon Rack.</summary>
         private static void ApplyPlacement(Piece piece)
@@ -234,7 +208,7 @@ namespace SupplyBarrels
                 Name = DisplayName,
                 Description = Description,
                 PieceTable = PieceTables.Hammer,
-                Category = Plugin.Category,
+                Category = Plugin.CategoryOf(rt.Def),
                 Icon = icon,
                 Enabled = rt.Enabled.Value,
                 CraftingStation = CraftingStations.Workbench,
@@ -263,7 +237,7 @@ namespace SupplyBarrels
 
             if (inMainScene)
             {
-                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.Category); }
+                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.CategoryOf(rt.Def)); }
                 catch (Exception e) { Plugin.Log?.LogWarning($"Late PieceTable registration note for {Prefab}: {e.Message}"); }
             }
             int snaps = 0;
@@ -798,15 +772,7 @@ namespace SupplyBarrels
 
         // ------------------------------------------------------------------ materials & textures
 
-        private static bool Is2DShaderProperty(Material m, string slot)
-        {
-            try { return m.HasProperty(slot); } catch (Exception) { return false; }
-        }
-
-        private static void SetIf2D(Material m, string slot, Texture tex)
-        {
-            if (Is2DShaderProperty(m, slot)) m.SetTexture(slot, tex);
-        }
+        private static void SetIf2D(Material m, string slot, Texture tex) => MaterialUtil.SetIf2D(m, slot, tex);
 
         private static readonly Dictionary<string, Material> _mats = new Dictionary<string, Material>(StringComparer.Ordinal);
 
@@ -1084,26 +1050,6 @@ namespace SupplyBarrels
             if (sig == _signature) return;
             _signature = sig;
             WallQuiver.SetBundle(_bundle, count, b2, look2, scale);
-        }
-    }
-
-    [HarmonyPatch(typeof(Container), "Awake")]
-    internal static class WallQuiver_Container_Awake
-    {
-        private static void Postfix(Container __instance)
-        {
-            try { __instance?.GetComponent<WallQuiverDisplay>()?.RefreshFromLoad(); }
-            catch (Exception e) { Plugin.Log?.LogError($"Wall Arrow Rack Container.Awake postfix failed (ignored): {e}"); }
-        }
-    }
-
-    [HarmonyPatch(typeof(Container), "Load")]
-    internal static class WallQuiver_Container_Load
-    {
-        private static void Postfix(Container __instance)
-        {
-            try { __instance?.GetComponent<WallQuiverDisplay>()?.RefreshFromLoad(); }
-            catch (Exception e) { Plugin.Log?.LogError($"Wall Arrow Rack Container.Load postfix failed (ignored): {e}"); }
         }
     }
 }

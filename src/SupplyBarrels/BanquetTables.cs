@@ -38,16 +38,16 @@ namespace SupplyBarrels
             // Wiki sizes (m): Table 2.5 x 1.2 top, Round table 2.5 diameter, Long heavy table ~4 x 2, Black marble table ~3 x 2.
             new BanquetTableDef { Prefab = "sb_banquet_table", DisplayName = "Banquet Table", BasePrefab = "piece_table",
                 Columns = 4, Rows = 4, Round = false, DefaultCosts = "FineWood:6:True", Station = CraftingStations.Workbench,
-                Description = "A banquet table for serving. Holds 16 items (4x4) and shows them on the tabletop in a loose spread." },
+                Description = "A banquet table for serving food, meads and feasts. Holds 16 stacks (4x4) and shows them on the tabletop in a loose spread." },
             new BanquetTableDef { Prefab = "sb_banquet_table_round", DisplayName = "Round Banquet Table", BasePrefab = "piece_table_round",
                 Columns = 6, Rows = 4, Round = true, DefaultCosts = "FineWood:10:True,Tar:2:True,IronNails:20:True", Station = CraftingStations.Workbench,
-                Description = "A round banquet table for serving. Holds 24 items (6x4) and shows them in rings spreading out from the centre of the tabletop." },
+                Description = "A round banquet table for serving food, meads and feasts. Holds 24 stacks (6x4) and shows them in rings spreading out from the centre of the tabletop." },
             new BanquetTableDef { Prefab = "sb_banquet_table_oak", DisplayName = "Long Banquet Table", BasePrefab = "piece_table_oak",
                 Columns = 8, Rows = 4, Round = false, DefaultCosts = "FineWood:20:True,Tar:2:True,IronNails:20:True", Station = CraftingStations.Workbench,
-                Description = "A long heavy banquet table for serving. Holds 32 items (8x4) and shows them on the tabletop in a loose spread." },
+                Description = "A long heavy banquet table for serving food, meads and feasts. Holds 32 stacks (8x4) and shows them on the tabletop in a loose spread." },
             new BanquetTableDef { Prefab = "sb_banquet_table_blackmarble", DisplayName = "Black Marble Banquet Table", BasePrefab = "piece_blackmarble_table",
                 Columns = 6, Rows = 4, Round = false, DefaultCosts = "BlackMarble:6:True,Copper:3:True", Station = CraftingStations.Stonecutter,
-                Description = "A black marble banquet table for serving. Holds 24 items (6x4) and shows them on the tabletop in a loose spread." },
+                Description = "A black marble banquet table for serving food, meads and feasts. Holds 24 stacks (6x4) and shows them on the tabletop in a loose spread." },
             // Stone Round Table: piece_table_round scaled to 1.30x radius, stone material, weapons only, count-based radial display.
             new BanquetTableDef { Prefab = StoneRoundTable.Prefab, DisplayName = "Stone Round Table", BasePrefab = "piece_table_round",
                 Columns = 4, Rows = 3, Round = true, DefaultCosts = "Stone:25:True", Station = CraftingStations.Stonecutter,
@@ -76,14 +76,33 @@ namespace SupplyBarrels
                 || t.Equals("all", StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>Banquet tables accept any item; if Allowed Items is a list, only items on that list.</summary>
+        /// <summary>Food, fish, meads and feasts for banquet tables. Stone Round Table stays weapons-only.</summary>
+        public static bool IsServingItem(ItemDrop.ItemData item)
+        {
+            if (item?.m_shared == null) return false;
+            var t = item.m_shared.m_itemType;
+            if (t == ItemDrop.ItemData.ItemType.Consumable || t == ItemDrop.ItemData.ItemType.Fish) return true;
+            string prefab = BarrelLookup.ItemPrefabName(item) ?? "";
+            string shared = item.m_shared.m_name ?? "";
+            string n = (prefab + " " + shared).ToLowerInvariant();
+            return n.Contains("feast") || n.Contains("mead") || n.Contains("barleywine") || n.Contains("tankard");
+        }
+
+        /// <summary>
+        /// Banquet tables accept serving items when Allowed Items is auto; a list limits them further.
+        /// Saved contents still load even if the allowed list later changes.
+        /// </summary>
         public static bool Allowed(BarrelRuntime rt, ItemDrop.ItemData item)
         {
             if (item == null) return true;
             // Stone Round Table: weapons only (in addition to any Allowed Items list).
             if (rt?.Def != null && rt.Def.Prefab == StoneRoundTable.Prefab && !StoneRoundTable.IsWeapon(item)) return false;
             Plugin.RefreshAllowed(rt);
-            if (rt.AllowedSet == null || rt.AllowedSet.Count == 0) return true;
+            if (rt.AllowedSet == null || rt.AllowedSet.Count == 0)
+            {
+                if (rt?.Def != null && rt.Def.Prefab == StoneRoundTable.Prefab) return true;
+                return IsServingItem(item);
+            }
             var name = BarrelLookup.ItemPrefabName(item);
             return name != null && rt.AllowedSet.Contains(name);
         }
@@ -107,22 +126,7 @@ namespace SupplyBarrels
 
         // ---- prefab ----
 
-        private static GameObject FindPrefabAsset(string name, bool needPiece)
-        {
-            var go = PrefabManager.Instance.GetPrefab(name);
-            if (go != null) return go;
-            try
-            {
-                foreach (var c in Resources.FindObjectsOfTypeAll<GameObject>())
-                {
-                    if (c == null || c.name != name || c.scene.IsValid()) continue;
-                    if (needPiece && c.GetComponent<Piece>() == null) continue;
-                    return c;
-                }
-            }
-            catch (Exception e) { Plugin.Log?.LogWarning($"SupplyBarrels: search for {name} failed: {e.Message}"); }
-            return null;
-        }
+        private static GameObject FindPrefabAsset(string name, bool needPiece) => PrefabUtil.FindPrefabAsset(name, false, needPiece);
 
         public static bool Register(BarrelRuntime rt, bool inMainScene)
         {
@@ -194,7 +198,7 @@ namespace SupplyBarrels
                 Name = def.DisplayName,
                 Description = def.Description,
                 PieceTable = PieceTables.Hammer,
-                Category = Plugin.Category,
+                Category = Plugin.CategoryOf(rt.Def),
                 Icon = icon,
                 Enabled = rt.Enabled.Value,
                 CraftingStation = def.Station,
@@ -220,7 +224,7 @@ namespace SupplyBarrels
 
             if (inMainScene)
             {
-                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.Category); }
+                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.CategoryOf(rt.Def)); }
                 catch (Exception e) { Plugin.Log?.LogWarning($"Late PieceTable registration note for {def.Prefab}: {e.Message}"); }
             }
             Plugin.Log?.LogInfo($"{def.DisplayName} registered (base: {def.BasePrefab}, {container.m_width}x{container.m_height}).");
@@ -363,6 +367,7 @@ namespace SupplyBarrels
             {
                 Live.Remove(this);
                 if (_inventory != null && _handler != null) _inventory.m_onChanged -= _handler;
+                if (_holder != null) DisplayUtil.ClearChildren(_holder);
             }
             catch (Exception) { }
         }
@@ -423,15 +428,7 @@ namespace SupplyBarrels
             return _holder;
         }
 
-        private void Clear(Transform holder)
-        {
-            for (int i = holder.childCount - 1; i >= 0; i--)
-            {
-                var c = holder.GetChild(i);
-                c.gameObject.SetActive(false);
-                UnityEngine.Object.Destroy(c.gameObject);
-            }
-        }
+        private void Clear(Transform holder) => DisplayUtil.ClearChildren(holder);
 
         private bool Measure()
         {
@@ -1681,34 +1678,6 @@ namespace SupplyBarrels
                 }
                 catch (Exception e) { Plugin.Log?.LogWarning($"Stone Round Table: could not show weapon: {e.Message}"); }
             }
-        }
-    }
-
-    [HarmonyPatch(typeof(Container), "Awake")]
-    internal static class BanquetTable_Container_Awake
-    {
-        private static void Postfix(Container __instance)
-        {
-            try
-            {
-                var d = __instance != null ? __instance.GetComponent<BanquetTableVisuals>() : null;
-                if (d != null) d.RefreshFromLoad();
-            }
-            catch (Exception e) { Plugin.Log?.LogError($"Banquet table Container.Awake postfix failed (ignored): {e}"); }
-        }
-    }
-
-    [HarmonyPatch(typeof(Container), "Load")]
-    internal static class BanquetTable_Container_Load
-    {
-        private static void Postfix(Container __instance)
-        {
-            try
-            {
-                var d = __instance != null ? __instance.GetComponent<BanquetTableVisuals>() : null;
-                if (d != null) d.RefreshFromLoad();
-            }
-            catch (Exception e) { Plugin.Log?.LogError($"Banquet table Container.Load postfix failed (ignored): {e}"); }
         }
     }
 }

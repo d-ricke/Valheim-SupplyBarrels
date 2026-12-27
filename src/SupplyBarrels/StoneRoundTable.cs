@@ -49,18 +49,7 @@ namespace SupplyBarrels
             return false;
         }
 
-        private static GameObject FindPrefabAsset(string name)
-        {
-            var go = PrefabManager.Instance.GetPrefab(name);
-            if (go != null) return go;
-            try
-            {
-                foreach (var c in Resources.FindObjectsOfTypeAll<GameObject>())
-                    if (c != null && c.name == name && !c.scene.IsValid()) return c;
-            }
-            catch (Exception) { }
-            return null;
-        }
+        private static GameObject FindPrefabAsset(string name) => PrefabUtil.FindPrefabAsset(name);
 
         public const string GeometryName = "TableGeometry";
 
@@ -358,23 +347,7 @@ namespace SupplyBarrels
         }
 
         /// <summary>True if the material's shader declares this texture property as 2D (or the shader can't tell us).</summary>
-        private static bool Is2DShaderProperty(Material m, string slot)
-        {
-            try
-            {
-                var sh = m.shader;
-                if (sh == null) return true;
-                int n = sh.GetPropertyCount();
-                for (int i = 0; i < n; i++)
-                {
-                    if (sh.GetPropertyName(i) != slot) continue;
-                    if (sh.GetPropertyType(i) != UnityEngine.Rendering.ShaderPropertyType.Texture) return false;
-                    return sh.GetPropertyTextureDimension(i) == UnityEngine.Rendering.TextureDimension.Tex2D;
-                }
-                return true;
-            }
-            catch (Exception) { return true; }
-        }
+        private static bool Is2DShaderProperty(Material m, string slot) => MaterialUtil.Is2DShaderProperty(m, slot);
 
         private static string TexName(Material m, string p)
         {

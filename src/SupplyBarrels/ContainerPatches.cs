@@ -83,11 +83,41 @@ namespace SupplyBarrels
             Known.Add(inv, rt);
         }
 
+        /// <summary>
+        /// Player inventories are never our barrels. Cache them as not-ours so CanAddItem/AddItem
+        /// on pickup/craft/move does not scan every Container in the scene.
+        /// </summary>
+        private static bool IsPlayerInventory(Inventory inv)
+        {
+            try
+            {
+                if (Player.m_localPlayer != null && ReferenceEquals(inv, Player.m_localPlayer.GetInventory()))
+                    return true;
+                var players = Player.GetAllPlayers();
+                if (players == null) return false;
+                foreach (var p in players)
+                {
+                    if (p != null && ReferenceEquals(inv, p.GetInventory())) return true;
+                }
+            }
+            catch (Exception) { }
+            return false;
+        }
+
         public static BarrelRuntime ForInventory(Inventory inv)
         {
             if (inv == null || Plugin.BarrelsByPrefab.Count == 0) return null;
             if (Known.TryGetValue(inv, out var rt)) return rt;
             if (NotOurs.TryGetValue(inv, out _)) return null;
+
+            // Short-circuit player inventories without scanning containers. Do not cache until
+            // a player object actually owns this inventory, so a lookup that runs before the
+            // player exists cannot stick a later barrel inventory open.
+            if (IsPlayerInventory(inv))
+            {
+                NotOurs.Add(inv, Marker);
+                return null;
+            }
 
             foreach (var c in UnityEngine.Resources.FindObjectsOfTypeAll<Container>())
             {
@@ -162,47 +192,43 @@ namespace SupplyBarrels
             catch (Exception) { }
         }
 
-        [HarmonyPatch(typeof(Container), "Awake")] // Container.Awake is private in Valheim 1.0
-        private static class Container_Awake
+        internal static void ApplyAwakePrefix(Container instance)
         {
-            private static void Prefix(Container __instance)
+            try
             {
-                try
+                var rt = BarrelLookup.ForContainer(instance);
+                if (rt == null) return;
+                instance.m_width = WidthOf(rt);
+                instance.m_height = HeightOf(rt);
+                instance.m_name = rt.Def.DisplayName;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log?.LogError($"SupplyBarrels: Container.Awake prefix failed (ignored): {e}");
+            }
+        }
+
+        internal static void ApplyAwakePostfix(Container instance)
+        {
+            try
+            {
+                var rt = BarrelLookup.ForContainer(instance);
+                if (rt == null) return;
+                var inv = instance.GetInventory();
+                if (inv == null) return;
+                BarrelLookup.Register(inv, rt);
+                int w = WidthOf(rt), h = HeightOf(rt);
+                FitSaved(instance, ref w, ref h);
+                if (w != inv.GetWidth() || h != inv.GetHeight())
                 {
-                    var rt = BarrelLookup.ForContainer(__instance);
-                    if (rt == null) return;
-                    __instance.m_width = WidthOf(rt);
-                    __instance.m_height = HeightOf(rt);
-                    __instance.m_name = rt.Def.DisplayName;
-                }
-                catch (Exception e)
-                {
-                    Plugin.Log?.LogError($"SupplyBarrels: Container.Awake prefix failed (ignored): {e}");
+                    instance.m_width = w;
+                    instance.m_height = h;
+                    InvFields.SetSize(inv, w, h);
                 }
             }
-
-            private static void Postfix(Container __instance)
+            catch (Exception e)
             {
-                try
-                {
-                    var rt = BarrelLookup.ForContainer(__instance);
-                    if (rt == null) return;
-                    var inv = __instance.GetInventory();
-                    if (inv == null) return;
-                    BarrelLookup.Register(inv, rt);
-                    int w = WidthOf(rt), h = HeightOf(rt);
-                    FitSaved(__instance, ref w, ref h);
-                    if (w != inv.GetWidth() || h != inv.GetHeight())
-                    {
-                        __instance.m_width = w;
-                        __instance.m_height = h;
-                        InvFields.SetSize(inv, w, h);
-                    }
-                }
-                catch (Exception e)
-                {
-                    Plugin.Log?.LogError($"SupplyBarrels: Container.Awake postfix failed (ignored): {e}");
-                }
+                Plugin.Log?.LogError($"SupplyBarrels: Container.Awake postfix failed (ignored): {e}");
             }
         }
     }

@@ -6,7 +6,50 @@ namespace SupplyBarrels
 {
     internal static class Visuals
     {
-        private const string HolderName = "sb_visuals";
+        internal const string HolderName = "sb_visuals";
+
+        /// <summary>Rebuilds barrel fills on prefabs and placed barrels after Show Items On Top / Visual Item Scale change.</summary>
+        public static void RefreshLiveBarrels()
+        {
+            bool show = Plugin.ShowVisualItems == null || Plugin.ShowVisualItems.Value;
+            float scale = Plugin.VisualScale != null ? Plugin.VisualScale.Value : 1f;
+            foreach (var rt in Plugin.BarrelsByPrefab.Values)
+            {
+                if (rt?.Def == null || rt.Def.Kind != PieceKind.Barrel) continue;
+                if (rt.PrefabObject != null) RebuildBarrelFill(rt.PrefabObject, rt, show, scale);
+            }
+            try
+            {
+                foreach (var c in Resources.FindObjectsOfTypeAll<Container>())
+                {
+                    if (c == null) continue;
+                    var rt = BarrelLookup.ForContainer(c);
+                    if (rt?.Def == null || rt.Def.Kind != PieceKind.Barrel) continue;
+                    if (c.gameObject.scene.IsValid() == false) continue;
+                    RebuildBarrelFill(c.gameObject, rt, show, scale);
+                }
+            }
+            catch (Exception e) { Plugin.Log?.LogWarning($"SupplyBarrels: live barrel visual refresh failed: {e.Message}"); }
+        }
+
+        private static void RebuildBarrelFill(GameObject barrel, BarrelRuntime rt, bool show, float scale)
+        {
+            if (barrel == null || rt?.Def == null) return;
+            var old = barrel.transform.Find(HolderName);
+            if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
+            if (!show) return;
+            var itemPrefab = Plugin.FindItemPrefab(rt.Def.Item);
+            if (itemPrefab == null) return;
+            bool openTop = barrel.transform.Find("New") != null || Plugin.FindOdinCarrotBarrel() != null;
+            try
+            {
+                if (string.Equals(rt.Def.Item, "rice", StringComparison.OrdinalIgnoreCase))
+                    AddRiceFill(barrel, itemPrefab, scale, openTop);
+                else
+                    AddItemPile(barrel, itemPrefab, scale, openTop, rt.Def.Item);
+            }
+            catch (Exception e) { Plugin.Log?.LogWarning($"SupplyBarrels: could not rebuild fill on {rt.Def.DisplayName}: {e.Message}"); }
+        }
 
         // ---------------------------------------------------------------- carrots
 

@@ -104,22 +104,7 @@ namespace SupplyBarrels
 
         // ---- prefab ----
 
-        private static GameObject FindPrefabAsset(string name)
-        {
-            var go = PrefabManager.Instance.GetPrefab(name);
-            if (go != null) return go;
-            try
-            {
-                foreach (var c in Resources.FindObjectsOfTypeAll<GameObject>())
-                {
-                    if (c == null || c.name != name || c.scene.IsValid()) continue;
-                    if (c.GetComponent<Container>() == null || c.GetComponent<Piece>() == null) continue;
-                    return c;
-                }
-            }
-            catch (Exception e) { Plugin.Log?.LogWarning($"SupplyBarrels: search for {name} failed: {e.Message}"); }
-            return null;
-        }
+        private static GameObject FindPrefabAsset(string name) => PrefabUtil.FindPrefabAsset(name, true, true);
 
         public static bool Register(BarrelRuntime rt, bool inMainScene)
         {
@@ -173,7 +158,7 @@ namespace SupplyBarrels
                 Name = DisplayName,
                 Description = piece != null ? piece.m_description : "",
                 PieceTable = PieceTables.Hammer,
-                Category = Plugin.Category,
+                Category = Plugin.CategoryOf(rt.Def),
                 Icon = piece != null ? piece.m_icon : null,
                 Enabled = rt.Enabled.Value,
             };
@@ -191,7 +176,7 @@ namespace SupplyBarrels
 
             if (inMainScene)
             {
-                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.Category); }
+                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.CategoryOf(rt.Def)); }
                 catch (Exception e) { Plugin.Log?.LogWarning($"Late PieceTable registration note for {Prefab}: {e.Message}"); }
             }
             Plugin.Log?.LogInfo($"Potion Shelf registered (base: {baseName}).");
@@ -291,6 +276,7 @@ namespace SupplyBarrels
             {
                 Live.Remove(this);
                 if (_inventory != null && _handler != null) _inventory.m_onChanged -= _handler;
+                if (_holder != null) DisplayUtil.ClearChildren(_holder);
             }
             catch (Exception) { }
         }
@@ -350,15 +336,7 @@ namespace SupplyBarrels
             return _holder;
         }
 
-        private void Clear(Transform holder)
-        {
-            for (int i = holder.childCount - 1; i >= 0; i--)
-            {
-                var c = holder.GetChild(i);
-                c.gameObject.SetActive(false);
-                UnityEngine.Object.Destroy(c.gameObject);
-            }
-        }
+        private void Clear(Transform holder) => DisplayUtil.ClearChildren(holder);
 
         private void Refresh()
         {
@@ -438,34 +416,6 @@ namespace SupplyBarrels
 
             if (!Visuals.TryGetLocalBounds(vis, toHolder, out b)) { UnityEngine.Object.Destroy(vis); return; }
             vis.transform.localPosition += new Vector3(x - b.center.x, shelfY - b.min.y, z - b.center.z);
-        }
-    }
-
-    [HarmonyPatch(typeof(Container), "Awake")]
-    internal static class PotionShelf_Container_Awake
-    {
-        private static void Postfix(Container __instance)
-        {
-            try
-            {
-                var d = __instance != null ? __instance.GetComponent<PotionShelfDisplay>() : null;
-                if (d != null) d.RefreshFromLoad();
-            }
-            catch (Exception e) { Plugin.Log?.LogError($"Potion Shelf Container.Awake postfix failed (ignored): {e}"); }
-        }
-    }
-
-    [HarmonyPatch(typeof(Container), "Load")] // private bool Container.Load() in Valheim 1.0
-    internal static class PotionShelf_Container_Load
-    {
-        private static void Postfix(Container __instance)
-        {
-            try
-            {
-                var d = __instance != null ? __instance.GetComponent<PotionShelfDisplay>() : null;
-                if (d != null) d.RefreshFromLoad();
-            }
-            catch (Exception e) { Plugin.Log?.LogError($"Potion Shelf Container.Load postfix failed (ignored): {e}"); }
         }
     }
 }

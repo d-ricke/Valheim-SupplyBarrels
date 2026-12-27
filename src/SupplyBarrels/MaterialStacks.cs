@@ -194,7 +194,7 @@ namespace SupplyBarrels
                 Name = def.DisplayName,
                 Description = piece.m_description,
                 PieceTable = PieceTables.Hammer,
-                Category = Plugin.Category,
+                Category = Plugin.CategoryOf(rt.Def),
                 Icon = icon ?? piece.m_icon,
                 Enabled = rt.Enabled.Value,
                 CraftingStation = "",
@@ -215,7 +215,7 @@ namespace SupplyBarrels
 
             if (inMainScene)
             {
-                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.Category); }
+                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.CategoryOf(rt.Def)); }
                 catch (Exception e) { Plugin.Log?.LogWarning($"Late PieceTable registration note for {def.Prefab}: {e.Message}"); }
             }
             Plugin.Log?.LogInfo($"SupplyBarrels: {def.DisplayName} ({def.Prefab}) registered, item '{realItem}', base {baseName}.");

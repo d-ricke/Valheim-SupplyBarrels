@@ -41,13 +41,24 @@ namespace SupplyBarrels
 
         public static readonly List<WoodHolderTier> Tiers = new List<WoodHolderTier>
         {
-            new WoodHolderTier { Prefab = "sb_wood_holder_wood",        DisplayName = "Wood Holder",              Style = "wood",        FrameWord = "weathered timber",          Columns = 2, Rows = 2, Station = CraftingStations.Workbench,   StationPrefab = "piece_workbench",   Costs = "Wood:8:True",        CostItem = "Wood",        CostAmount = 8 },
-            new WoodHolderTier { Prefab = "sb_wood_holder_copper",      DisplayName = "Copper Wood Holder",       Style = "copper",      FrameWord = "hammered copper",           Columns = 4, Rows = 2, Station = CraftingStations.Forge,       StationPrefab = "forge",             Costs = "Copper:4:True",      CostItem = "Copper",      CostAmount = 4 },
-            new WoodHolderTier { Prefab = "sb_wood_holder_bronze",      DisplayName = "Bronze Wood Holder",       Style = "bronze",      FrameWord = "hand-forged bronze",        Columns = 4, Rows = 4, Station = CraftingStations.Forge,       StationPrefab = "forge",             Costs = "Bronze:4:True",      CostItem = "Bronze",      CostAmount = 4 },
-            new WoodHolderTier { Prefab = "sb_wood_holder_iron",        DisplayName = "Iron Wood Holder",         Style = "iron",        FrameWord = "dark forged iron",          Columns = 6, Rows = 5, Station = CraftingStations.Forge,       StationPrefab = "forge",             Costs = "Iron:4:True",        CostItem = "Iron",        CostAmount = 4 },
-            new WoodHolderTier { Prefab = "sb_wood_holder_blackmetal",  DisplayName = "Black Metal Wood Holder",  Style = "blackmetal",  FrameWord = "black metal",               Columns = 6, Rows = 6, Station = CraftingStations.Forge,       StationPrefab = "forge",             Costs = "BlackMetal:4:True",  CostItem = "BlackMetal",  CostAmount = 4 },
-            new WoodHolderTier { Prefab = "sb_wood_holder_blackmarble", DisplayName = "Black Marble Wood Holder", Style = "blackmarble", FrameWord = "carved black marble",       Columns = 7, Rows = 6, Station = CraftingStations.Stonecutter, StationPrefab = "piece_stonecutter", Costs = "BlackMarble:6:True", CostItem = "BlackMarble", CostAmount = 6 },
-            new WoodHolderTier { Prefab = "sb_wood_holder_crystal",     DisplayName = "Crystal Wood Holder",      Style = "crystal",     FrameWord = "faceted pale-blue crystal", Columns = 8, Rows = 6, Station = CraftingStations.Stonecutter, StationPrefab = "piece_stonecutter", Costs = "Crystal:6:True",     CostItem = "Crystal",     CostAmount = 6 },
+            new WoodHolderTier { Prefab = "sb_wood_holder_wood",        DisplayName = "Wood Holder",              Style = "wood",        FrameWord = "weathered timber",          Columns = 2, Rows = 2, Station = CraftingStations.Workbench,   StationPrefab = "piece_workbench",   Costs = "Wood:8:True",         CostItem = "Wood",        CostAmount = 8 },
+            new WoodHolderTier { Prefab = "sb_wood_holder_copper",      DisplayName = "Copper Wood Holder",       Style = "copper",      FrameWord = "hammered copper",           Columns = 3, Rows = 2, Station = CraftingStations.Forge,       StationPrefab = "forge",             Costs = "Copper:6:True",       CostItem = "Copper",      CostAmount = 6 },
+            new WoodHolderTier { Prefab = "sb_wood_holder_bronze",      DisplayName = "Bronze Wood Holder",       Style = "bronze",      FrameWord = "hand-forged bronze",        Columns = 4, Rows = 2, Station = CraftingStations.Forge,       StationPrefab = "forge",             Costs = "Bronze:6:True",       CostItem = "Bronze",      CostAmount = 6 },
+            new WoodHolderTier { Prefab = "sb_wood_holder_iron",        DisplayName = "Iron Wood Holder",         Style = "iron",        FrameWord = "dark forged iron",          Columns = 4, Rows = 3, Station = CraftingStations.Forge,       StationPrefab = "forge",             Costs = "Iron:8:True",         CostItem = "Iron",        CostAmount = 8 },
+            new WoodHolderTier { Prefab = "sb_wood_holder_blackmetal",  DisplayName = "Black Metal Wood Holder",  Style = "blackmetal",  FrameWord = "black metal",               Columns = 5, Rows = 3, Station = CraftingStations.Forge,       StationPrefab = "forge",             Costs = "BlackMetal:8:True",   CostItem = "BlackMetal",  CostAmount = 8 },
+            new WoodHolderTier { Prefab = "sb_wood_holder_blackmarble", DisplayName = "Black Marble Wood Holder", Style = "blackmarble", FrameWord = "carved black marble",       Columns = 6, Rows = 3, Station = CraftingStations.Stonecutter, StationPrefab = "piece_stonecutter", Costs = "BlackMarble:8:True",  CostItem = "BlackMarble", CostAmount = 8 },
+            new WoodHolderTier { Prefab = "sb_wood_holder_crystal",     DisplayName = "Crystal Wood Holder",      Style = "crystal",     FrameWord = "faceted pale-blue crystal", Columns = 6, Rows = 4, Station = CraftingStations.Stonecutter, StationPrefab = "piece_stonecutter", Costs = "Crystal:8:True",      CostItem = "Crystal",     CostAmount = 8 },
+        };
+
+        internal static readonly Dictionary<string, Vector2Int> PreviousDefaultSizes = new Dictionary<string, Vector2Int>(StringComparer.Ordinal)
+        {
+            { "sb_wood_holder_wood", new Vector2Int(2, 2) },
+            { "sb_wood_holder_copper", new Vector2Int(4, 2) },
+            { "sb_wood_holder_bronze", new Vector2Int(4, 4) },
+            { "sb_wood_holder_iron", new Vector2Int(6, 5) },
+            { "sb_wood_holder_blackmetal", new Vector2Int(6, 6) },
+            { "sb_wood_holder_blackmarble", new Vector2Int(7, 6) },
+            { "sb_wood_holder_crystal", new Vector2Int(8, 6) },
         };
 
         public static WoodHolderTier TierOf(string prefab)
@@ -93,7 +104,7 @@ namespace SupplyBarrels
                     DisplayName = t.DisplayName,
                     Item = DefaultAllowed,
                     ItemAmount = 0,
-                    IsWoodHolder = true,
+                    Kind = PieceKind.WoodHolder,
                     DefaultCosts = t.Costs,
                     DefaultColumns = t.Columns,
                     DefaultRows = t.Rows,
@@ -105,22 +116,7 @@ namespace SupplyBarrels
 
         // ------------------------------------------------------------------ registration
 
-        private static GameObject FindPrefabAsset(string name)
-        {
-            var go = PrefabManager.Instance.GetPrefab(name);
-            if (go != null) return go;
-            try
-            {
-                foreach (var c in Resources.FindObjectsOfTypeAll<GameObject>())
-                {
-                    if (c == null || c.name != name || c.scene.IsValid()) continue;
-                    if (c.GetComponent<Container>() == null || c.GetComponent<Piece>() == null) continue;
-                    return c;
-                }
-            }
-            catch (Exception e) { Plugin.Log?.LogWarning($"SupplyBarrels: search for {name} failed: {e.Message}"); }
-            return null;
-        }
+        private static GameObject FindPrefabAsset(string name) => PrefabUtil.FindPrefabAsset(name, true, true);
 
         public static bool Register(BarrelRuntime rt, bool inMainScene)
         {
@@ -188,12 +184,18 @@ namespace SupplyBarrels
                 Name = DisplayName,
                 Description = Description,
                 PieceTable = PieceTables.Hammer,
-                Category = Plugin.Category,
+                Category = Plugin.CategoryOf(rt.Def),
                 Icon = icon,
                 Enabled = rt.Enabled.Value,
                 CraftingStation = tier.Station,
             };
-            cfg.AddRequirement(tier.CostItem, tier.CostAmount, true);
+            foreach (var part in tier.Costs.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var bits = part.Split(':');
+                int amount = 1;
+                if (bits.Length > 1) int.TryParse(bits[1].Trim(), out amount);
+                cfg.AddRequirement(bits[0].Trim(), amount, true);
+            }
 
             if (!PieceManager.Instance.AddPiece(new CustomPiece(clone, false, cfg)))
             {
@@ -210,25 +212,14 @@ namespace SupplyBarrels
 
             if (inMainScene)
             {
-                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.Category); }
+                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.CategoryOf(rt.Def)); }
                 catch (Exception e) { Plugin.Log?.LogWarning($"Late PieceTable registration note for {Prefab}: {e.Message}"); }
             }
             Plugin.Log?.LogInfo($"{DisplayName} registered (base: {baseName}, {container.m_width}x{container.m_height}, station {tier.StationPrefab}, cost {tier.Costs}, icon {(icon != null ? "rendered" : "missing")}).");
             return true;
         }
 
-        private static CraftingStation FindStation(string prefabName)
-        {
-            try
-            {
-                var go = PrefabManager.Instance.GetPrefab(prefabName);
-                if (go == null)
-                    foreach (var c in Resources.FindObjectsOfTypeAll<CraftingStation>())
-                        if (c != null && c.gameObject.name == prefabName) { go = c.gameObject; break; }
-                return go != null ? go.GetComponent<CraftingStation>() : null;
-            }
-            catch (Exception) { return null; }
-        }
+        private static CraftingStation FindStation(string prefabName) => PrefabUtil.FindStation(prefabName);
 
         // ------------------------------------------------------------------ prefab build
 
@@ -655,15 +646,17 @@ namespace SupplyBarrels
         // ------------------------------------------------------------------ display helpers
 
         /// <summary>Shows the first 'count' logs (bottom rows first); tints[i] colours log i when provided.</summary>
-        internal static void SetLogCount(Transform logs, int count, Color[] tints)
+        internal static void SetLogCount(Transform logs, int count, Color[] tints, float scale = 1f)
         {
             if (logs == null) return;
+            float s = Mathf.Clamp(scale, 0.2f, 3f);
             for (int i = 0; i < logs.childCount; i++)
             {
                 var c = logs.GetChild(i);
                 bool on = i < count;
                 if (c.gameObject.activeSelf != on) c.gameObject.SetActive(on);
                 if (!on) continue;
+                c.localScale = new Vector3(s, s, s);
                 var mr = c.GetComponent<MeshRenderer>();
                 if (mr == null) continue;
                 Color barkTint = tints != null && i < tints.Length ? tints[i] : WoodTint("Wood");
@@ -770,41 +763,9 @@ namespace SupplyBarrels
 
         // ------------------------------------------------------------------ materials & textures
 
-        private static bool Is2DShaderProperty(Material m, string slot)
-        {
-            try
-            {
-                var sh = m.shader;
-                if (sh == null) return true;
-                int n = sh.GetPropertyCount();
-                for (int i = 0; i < n; i++)
-                {
-                    if (sh.GetPropertyName(i) != slot) continue;
-                    if (sh.GetPropertyType(i) != UnityEngine.Rendering.ShaderPropertyType.Texture) return false;
-                    return sh.GetPropertyTextureDimension(i) == UnityEngine.Rendering.TextureDimension.Tex2D;
-                }
-                return true;
-            }
-            catch (Exception) { return true; }
-        }
+        private static void SetIf2D(Material m, string slot, Texture tex) => MaterialUtil.SetIf2D(m, slot, tex);
 
-        private static void SetIf2D(Material m, string slot, Texture tex)
-        {
-            if (!m.HasProperty(slot)) return;
-            if (!Is2DShaderProperty(m, slot)) return;
-            m.SetTexture(slot, tex);
-            m.SetTextureScale(slot, Vector2.one);
-            m.SetTextureOffset(slot, Vector2.zero);
-        }
-
-        private static void FinishOpaque(Material m)
-        {
-            foreach (var p in new[] { "_Cutoff", "_Moss", "_MossAmount", "_Wear", "_Snow", "_SnowAmount" })
-                if (m.HasProperty(p)) m.SetFloat(p, 0f);
-            foreach (var k in new[] { "_ALPHATEST_ON", "_ALPHABLEND_ON", "_ALPHAPREMULTIPLY_ON", "_METALLICGLOSSMAP", "_SPECGLOSSMAP" }) m.DisableKeyword(k);
-            if (m.HasProperty("_Mode")) m.SetFloat("_Mode", 0f);
-            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Geometry;
-        }
+        private static void FinishOpaque(Material m) => MaterialUtil.FinishOpaque(m);
 
         private static Material BaseMaterial(Material src, string name)
         {
@@ -1255,40 +1216,29 @@ namespace SupplyBarrels
             catch (Exception e) { Plugin.Log?.LogWarning($"Bronze Wood Holder load refresh failed: {e.Message}"); }
         }
 
+        internal static void RefreshAll()
+        {
+            DisplayUtil.RefreshLive(Live, d => { d._signature = null; d.OnChanged(); });
+        }
+
         private void Refresh()
         {
             if (_ghost) return;
             if (_logs == null) _logs = transform.Find(BronzeWoodHolder.LogsName);
             if (_logs == null) return;
             if (_inventory == null) Hook();
-            int count = BronzeWoodHolder.Compute(_inventory, out var tints, out _, out _);
+            bool show = Plugin.ShowVisualItems == null || Plugin.ShowVisualItems.Value;
+            float scale = Plugin.VisualScale != null ? Mathf.Clamp(Plugin.VisualScale.Value, 0.2f, 3f) : 1f;
+            int count = 0;
+            Color[] tints = null;
+            if (show) count = BronzeWoodHolder.Compute(_inventory, out tints, out _, out _);
             var sb = new System.Text.StringBuilder();
-            sb.Append(count);
+            sb.Append(count).Append('|').Append(scale.ToString("0.###"));
             if (tints != null) foreach (var t in tints) sb.Append('|').Append(ColorUtility.ToHtmlStringRGB(t));
             string sig = sb.ToString();
             if (sig == _signature) return;
             _signature = sig;
-            BronzeWoodHolder.SetLogCount(_logs, count, tints);
-        }
-    }
-
-    [HarmonyPatch(typeof(Container), "Awake")]
-    internal static class BronzeWoodHolder_Container_Awake
-    {
-        private static void Postfix(Container __instance)
-        {
-            try { __instance?.GetComponent<BronzeWoodHolderDisplay>()?.RefreshFromLoad(); }
-            catch (Exception e) { Plugin.Log?.LogError($"Bronze Wood Holder Container.Awake postfix failed (ignored): {e}"); }
-        }
-    }
-
-    [HarmonyPatch(typeof(Container), "Load")]
-    internal static class BronzeWoodHolder_Container_Load
-    {
-        private static void Postfix(Container __instance)
-        {
-            try { __instance?.GetComponent<BronzeWoodHolderDisplay>()?.RefreshFromLoad(); }
-            catch (Exception e) { Plugin.Log?.LogError($"Bronze Wood Holder Container.Load postfix failed (ignored): {e}"); }
+            BronzeWoodHolder.SetLogCount(_logs, count, tints, scale);
         }
     }
 }
