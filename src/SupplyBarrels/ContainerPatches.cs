@@ -78,6 +78,7 @@ namespace SupplyBarrels
         public static void Register(Inventory inv, BarrelRuntime rt)
         {
             if (inv == null || rt == null) return;
+            NotOurs.Remove(inv);
             Known.Remove(inv);
             Known.Add(inv, rt);
         }
@@ -94,11 +95,20 @@ namespace SupplyBarrels
                 Inventory ci;
                 try { ci = c.GetInventory(); } catch (Exception) { continue; }
                 if (!ReferenceEquals(ci, inv)) continue;
-                var found = ForContainer(c);
-                if (found != null) { Register(inv, found); return found; }
-                break;
+                var name = PrefabNameOf(c);
+                if (!string.IsNullOrEmpty(name) && Plugin.BarrelsByPrefab.TryGetValue(name, out var found))
+                {
+                    Register(inv, found);
+                    return found;
+                }
+                // A named foreign container will not become ours later. An sb_*
+                // piece can be registered after the first lookup, and a container
+                // that is not in the scene yet must be scanned again, so neither
+                // miss is cached.
+                if (!string.IsNullOrEmpty(name) && !name.StartsWith("sb_", StringComparison.Ordinal))
+                    NotOurs.Add(inv, Marker);
+                return null;
             }
-            NotOurs.Add(inv, Marker);
             return null;
         }
 
@@ -201,13 +211,19 @@ namespace SupplyBarrels
     {
         private static int _loadingDepth;
 
-        /// <summary>Returns false only when the item is definitely not allowed in one of our barrels. Never throws.</summary>
+        /// <summary>
+        /// Returns false when the item is not allowed in one of our barrels.
+        /// An error before the barrel is identified still allows the item, so a
+        /// check failure cannot block every inventory. An error after the barrel
+        /// is identified rejects the item.
+        /// </summary>
         public static bool Allowed(Inventory inv, ItemDrop.ItemData item, bool notify)
         {
+            BarrelRuntime rt = null;
             try
             {
                 if (_loadingDepth > 0 || inv == null || item == null) return true;
-                var rt = BarrelLookup.ForInventory(inv);
+                rt = BarrelLookup.ForInventory(inv);
                 if (rt == null) return true;
                 if (rt.Def.IsBanquetTable)
                 {
@@ -224,6 +240,11 @@ namespace SupplyBarrels
             }
             catch (Exception e)
             {
+                if (rt != null)
+                {
+                    Plugin.Log?.LogError($"SupplyBarrels: restriction check failed on {rt.Def.DisplayName}; rejecting item: {e}");
+                    return false;
+                }
                 Plugin.Log?.LogError($"SupplyBarrels: restriction check failed; allowing item: {e}");
                 return true;
             }
