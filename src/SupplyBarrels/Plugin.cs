@@ -85,7 +85,7 @@ namespace SupplyBarrels
     {
         public const string PluginGuid = "com.daeth.supplybarrels";
         public const string PluginName = "SupplyBarrels";
-        public const string PluginVersion = "0.0.19";
+        public const string PluginVersion = "0.0.20";
         public const string Category = "Supply Barrels";
         internal const string OdinFoodBarrelsGuid = "gravebear.odinsfoodbarrels";
         internal const string OdinCarrotBarrel = "OH_Carrots";
@@ -198,8 +198,8 @@ namespace SupplyBarrels
             VisualScale = Config.Bind("General", "Visual Item Scale", 1f,
                 new ConfigDescription("Multiplier for the size of the items shown in the barrels.", new AcceptableValueRange<float>(0.2f, 3f),
                     new ConfigurationManagerAttributes { IsAdminOnly = false }));
-            ShowVisualItems.SettingChanged += (_, __) => { Safe(PotionShelfDisplay.RefreshAll, "Show Items On Top"); Safe(BanquetTableVisuals.RefreshAll, "Show Items On Top"); Safe(WeaponRackDisplay.RefreshAll, "Show Items On Top"); Safe(WallQuiverDisplay.RefreshAll, "Show Items On Top"); Safe(IngotPalletDisplay.RefreshAll, "Show Items On Top"); Safe(EggCrateDisplay.RefreshAll, "Show Items On Top"); };
-            VisualScale.SettingChanged += (_, __) => { Safe(PotionShelfDisplay.RefreshAll, "Visual Item Scale"); Safe(BanquetTableVisuals.RefreshAll, "Visual Item Scale"); Safe(WeaponRackDisplay.RefreshAll, "Visual Item Scale"); Safe(WallQuiverDisplay.RefreshAll, "Visual Item Scale"); Safe(IngotPalletDisplay.RefreshAll, "Visual Item Scale"); Safe(EggCrateDisplay.RefreshAll, "Visual Item Scale"); };
+            ShowVisualItems.SettingChanged += (_, __) => { Safe(PotionShelfDisplay.RefreshAll, "Show Items On Top"); Safe(BanquetTableVisuals.RefreshAll, "Show Items On Top"); Safe(WeaponRackDisplay.RefreshAll, "Show Items On Top"); Safe(WallQuiverDisplay.RefreshAll, "Show Items On Top"); Safe(IngotPalletDisplay.RefreshAll, "Show Items On Top"); Safe(EggCrateDisplay.RefreshAll, "Show Items On Top"); Safe(BronzeWoodHolderDisplay.RefreshAll, "Show Items On Top"); };
+            VisualScale.SettingChanged += (_, __) => { Safe(PotionShelfDisplay.RefreshAll, "Visual Item Scale"); Safe(BanquetTableVisuals.RefreshAll, "Visual Item Scale"); Safe(WeaponRackDisplay.RefreshAll, "Visual Item Scale"); Safe(WallQuiverDisplay.RefreshAll, "Visual Item Scale"); Safe(IngotPalletDisplay.RefreshAll, "Visual Item Scale"); Safe(EggCrateDisplay.RefreshAll, "Visual Item Scale"); Safe(BronzeWoodHolderDisplay.RefreshAll, "Visual Item Scale"); };
             FreeBanquetBuilds = Config.Bind("General", "Free Banquet Table Builds (Testing)", false,
                 new ConfigDescription("Testing only: when true, all four Banquet Tables and the Stone Round Table are free to build and need no crafting station, so they are available in the Hammer from the start. Set to false to restore each table's normal Crafting Costs and crafting station (Workbench or Stonecutter).", null,
                     new ConfigurationManagerAttributes { IsAdminOnly = true }));

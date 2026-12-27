@@ -173,7 +173,7 @@ namespace SupplyBarrels
             Sprite icon = null;
             try
             {
-                SetLogCount(clone.transform.Find(LogsName), IconLogs, null);
+                SetLogCount(clone.transform.Find(LogsName), IconLogs, null, null, true);
                 icon = BarrelIcons.Render(clone, DisplayName);
             }
             catch (Exception e) { Plugin.Log?.LogWarning($"{DisplayName}: icon render failed: {e.Message}"); }
@@ -304,6 +304,7 @@ namespace SupplyBarrels
             // Frame
             var frameMesh = BuildFrameMesh();
             _frameMesh = frameMesh;
+            _baseFrameMesh = frameMesh;
             var frame = new GameObject(FrameName);
             frame.transform.SetParent(root, false);
             frame.layer = layer;
@@ -319,11 +320,20 @@ namespace SupplyBarrels
             AddBox(cols, new Vector3(0f, 0.40f, 0f), new Vector3(0.86f, 0.80f, 0.46f));                  // log bed / body
             AddBox(cols, new Vector3(-CradleX, 0.42f, 0f), new Vector3(0.07f, 0.84f, 0.50f));             // left cradle
             AddBox(cols, new Vector3(CradleX, 0.42f, 0f), new Vector3(0.07f, 0.84f, 0.50f));              // right cradle
+            var parts = new HolderParts { Root = clone, Frame = frame.GetComponent<MeshFilter>(), Layer = layer, Bark = bark, End = end };
+            foreach (var bc in cols.GetComponents<BoxCollider>())
+            {
+                parts.Cols.Add(bc);
+                parts.ColCenters.Add(bc.center);
+                parts.ColSizes.Add(bc.size);
+            }
 
             // Logs (all hidden on the prefab: the placement ghost shows an empty cradle).
             var logs = new GameObject(LogsName);
             logs.transform.SetParent(root, false);
             logs.layer = layer;
+            parts.Logs = logs.transform;
+            _holders.Add(parts);
             var layout = LogLayout();
             for (int i = 0; i < layout.Count; i++)
             {
@@ -340,6 +350,8 @@ namespace SupplyBarrels
                 mr.sharedMaterials = new[] { bark, end };
                 go.SetActive(false);
             }
+            try { EnsureWoodVisuals(); ApplyHolderScale(true); }
+            catch (Exception e) { Plugin.Log?.LogWarning($"{DisplayName}: 1:1 wood sizing failed: {e.Message}"); }
 
             try
             {
@@ -392,19 +404,26 @@ namespace SupplyBarrels
             }
         }
 
-        /// <summary>24 logs in 7 staggered rows, bottom row first, with small deterministic hand-stacked jitter.</summary>
+        /// <summary>24 logs in 6 staggered rows, bottom row first, with small deterministic hand-stacked jitter.</summary>
         internal static List<LogPlacement> LogLayout()
         {
             var list = new List<LogPlacement>();
-            float bedTop = 0.115f + BarT * 0.5f; // top of the lower crossbars
+            float mul = _woodReady ? VisualMul() : 1f;
+            float sy = _woodReady ? SY(mul) : 1f;
+            float sz = _woodReady ? SZ(mul) : 1f;
+            float sx = _woodReady ? SX(mul) : 1f;
+            float radiusY = _woodReady ? _refH * 0.5f * mul : LogRadius;
+            float pitchZ = RowPitchZ * sz;
+            float pitchY = RowPitchY * sy;
+            float bedTop = (0.115f + BarT * 0.5f) * sy; // top of the lower crossbars
             int i = 0;
             for (int row = 0; row < RowCounts.Length && i < LogCount; row++)
             {
                 int count = RowCounts[row];
-                float y = bedTop + LogRadius + row * RowPitchY;
+                float y = bedTop + radiusY + row * pitchY;
                 for (int j = 0; j < count && i < LogCount; j++, i++)
                 {
-                    float z = (j - (count - 1) * 0.5f) * RowPitchZ;
+                    float z = (j - (count - 1) * 0.5f) * pitchZ;
                     float radius = LogRadius * (1f + 0.07f * Jit(i, 1));
                     var p = new LogPlacement
                     {
@@ -412,11 +431,10 @@ namespace SupplyBarrels
                         Radius = radius,
                         Seed = i,
                     };
-                    // Staggered rows rest in the grooves; nudge each log a little.
-                    p.Pos = new Vector3(0.012f * Jit(i, 3), y + 0.004f * Jit(i, 4), z + 0.006f * Jit(i, 5));
-                    float yaw = 2.5f * Jit(i, 6);     // around Y
-                    float tilt = 1.5f * Jit(i, 7);    // around Z
-                    float roll = 22.5f * (Jit(i, 8) * 0.5f + 0.5f) + 11f * i; // around X: varies which facet faces up
+                    p.Pos = new Vector3(0.012f * sx * Jit(i, 3), y + 0.004f * sy * Jit(i, 4), z + 0.006f * sz * Jit(i, 5));
+                    float yaw = 2.5f * Jit(i, 6);
+                    float tilt = 1.5f * Jit(i, 7);
+                    float roll = _woodReady ? 30f * Jit(i, 8) : 22.5f * (Jit(i, 8) * 0.5f + 0.5f) + 11f * i;
                     p.Rot = Quaternion.Euler(roll, yaw, tilt);
                     list.Add(p);
                 }
@@ -654,19 +672,45 @@ namespace SupplyBarrels
 
         // ------------------------------------------------------------------ display helpers
 
-        /// <summary>Shows the first 'count' logs (bottom rows first); tints[i] colours log i when provided.</summary>
+        /// <summary>Shows the first 'count' logs (bottom rows first); kinds[i] picks that log's vanilla wood visual.</summary>
         internal static void SetLogCount(Transform logs, int count, Color[] tints)
         {
+            SetLogCount(logs, count, tints, null, false);
+        }
+
+        internal static void SetLogCount(Transform logs, int count, Color[] tints, string[] kinds, bool icon)
+        {
             if (logs == null) return;
+            if (!icon && !ShowLogs()) count = 0;
+            EnsureWoodVisuals();
+            PartsOf(logs);
+            ApplyHolderScale(false);
+            float mul = VisualMul();
             for (int i = 0; i < logs.childCount; i++)
             {
                 var c = logs.GetChild(i);
                 bool on = i < count;
                 if (c.gameObject.activeSelf != on) c.gameObject.SetActive(on);
                 if (!on) continue;
+                string type = kinds != null && i < kinds.Length && kinds[i] != null ? kinds[i] : "Wood";
+                bool vanilla = false;
+                if (_woodReady && _woodVisuals.TryGetValue(type, out var wv) && wv.Template != null)
+                {
+                    EnsureSlotVisual(c, type, null, mul);
+                    vanilla = c.Find(VisPrefix + type) != null;
+                }
+                for (int k = 0; k < c.childCount; k++)
+                {
+                    var ch = c.GetChild(k);
+                    if (!ch.name.StartsWith(VisPrefix, StringComparison.Ordinal)) continue;
+                    bool want = vanilla && ch.name == VisPrefix + type;
+                    if (ch.gameObject.activeSelf != want) ch.gameObject.SetActive(want);
+                }
                 var mr = c.GetComponent<MeshRenderer>();
                 if (mr == null) continue;
-                Color barkTint = tints != null && i < tints.Length ? tints[i] : WoodTint("Wood");
+                mr.enabled = !vanilla;
+                if (vanilla) continue;
+                Color barkTint = tints != null && i < tints.Length ? tints[i] : WoodTint(type);
                 ApplyTint(mr, 0, barkTint);
                 ApplyTint(mr, 1, Color.Lerp(barkTint, Color.white, 0.35f));
             }
@@ -708,7 +752,12 @@ namespace SupplyBarrels
         /// <summary>Computes visible log count and per-log tints from the container inventory.</summary>
         internal static int Compute(Inventory inv, out Color[] tints, out float ratio, out int total)
         {
-            tints = null; ratio = 0f; total = 0;
+            return Compute(inv, out tints, out ratio, out total, out _);
+        }
+
+        internal static int Compute(Inventory inv, out Color[] tints, out float ratio, out int total, out string[] kinds)
+        {
+            tints = null; kinds = null; ratio = 0f; total = 0;
             if (inv == null) return 0;
             int slots = Mathf.Max(1, inv.GetWidth() * inv.GetHeight());
             var items = inv.GetAllItems();
@@ -750,6 +799,7 @@ namespace SupplyBarrels
                 alloc[best]++; rem[best] = -1f; used++;
             }
             tints = new Color[count];
+            kinds = new string[count];
             var left = (int[])alloc.Clone();
             var acc = new float[order.Count];
             for (int i = 0; i < count; i++)
@@ -763,7 +813,9 @@ namespace SupplyBarrels
                 }
                 if (pick < 0) pick = 0;
                 if (order.Count > 0) { left[pick]--; acc[pick] -= count; }
-                tints[i] = WoodTint(order.Count > 0 ? order[pick] : "Wood");
+                string kind = order.Count > 0 ? order[pick] : "Wood";
+                tints[i] = WoodTint(kind);
+                kinds[i] = kind;
             }
             return count;
         }
@@ -1151,6 +1203,411 @@ namespace SupplyBarrels
 
         private static Texture2D GetEndTexture() { BuildEnd(); return _end; }
         private static Texture2D GetEndNormal() { BuildEnd(); return _endN; }
+
+        // ------------------------------------------------------------------ 0.0.20: 1:1 vanilla wood visuals
+
+        private static readonly string[] WoodTypes = { "Wood", "FineWood", "RoundLog", "ElderBark", "YggdrasilWood", "Blackwood" };
+        private const float OldLogLen = 0.77f;     // 2 * old LogHalfLen
+        private const float OldLogDia = 0.10f;     // 2 * old LogRadius
+        private const string VisPrefix = "sb_vis_";
+
+        private sealed class WoodVisual
+        {
+            public string Name;
+            public GameObject Template;   // aligned (long axis on X), centred, stripped vanilla visual; null = fallback
+            public Vector3 BasePos;
+            public Quaternion BaseRot;
+            public Vector3 BaseScale;
+            public Vector3 Size;          // x = length, y = height, z = depth, at 1:1
+        }
+
+        private sealed class HolderParts
+        {
+            public GameObject Root;
+            public MeshFilter Frame;
+            public Transform Logs;
+            public readonly List<BoxCollider> Cols = new List<BoxCollider>();
+            public readonly List<Vector3> ColCenters = new List<Vector3>();
+            public readonly List<Vector3> ColSizes = new List<Vector3>();
+            public Material Bark, End;
+            public int Layer;
+        }
+
+        private static readonly Dictionary<string, WoodVisual> _woodVisuals = new Dictionary<string, WoodVisual>(StringComparer.Ordinal);
+        private static readonly List<HolderParts> _holders = new List<HolderParts>();
+        private static GameObject _templateRoot;
+        private static Mesh _baseFrameMesh;
+        private static bool _woodReady;
+        private static float _nextWoodTry;
+        private static float _refLen = OldLogLen, _refH = OldLogDia, _refD = OldLogDia;
+        private static float _appliedMul = -1f;
+        private static bool _appliedReady;
+        private static int _layoutVersion;
+
+        internal static float VisualMul()
+        {
+            try { return Plugin.VisualScale != null ? Mathf.Clamp(Plugin.VisualScale.Value, 0.2f, 3f) : 1f; }
+            catch (Exception) { return 1f; }
+        }
+
+        internal static bool ShowLogs()
+        {
+            try { return Plugin.ShowVisualItems == null || Plugin.ShowVisualItems.Value; }
+            catch (Exception) { return true; }
+        }
+
+        private static float SX(float mul) => _refLen / OldLogLen * mul;
+        private static float SY(float mul) => _refH / OldLogDia * mul;
+        private static float SZ(float mul) => _refD / OldLogDia * mul;
+
+        /// <summary>Builds stripped, aligned templates of each vanilla wood item's dropped visual. Retries until ObjectDB has them.</summary>
+        internal static bool EnsureWoodVisuals()
+        {
+            if (_woodReady) return true;
+            if (Time.realtimeSinceStartup < _nextWoodTry) return false;
+            _nextWoodTry = Time.realtimeSinceStartup + 1f;
+            try
+            {
+                if (ObjectDB.instance == null || ObjectDB.instance.GetItemPrefab("Wood") == null) return false;
+                if (_templateRoot == null)
+                {
+                    _templateRoot = new GameObject("sb_wood_visual_templates");
+                    _templateRoot.transform.position = new Vector3(0f, -5000f, 0f);
+                    UnityEngine.Object.DontDestroyOnLoad(_templateRoot);
+                }
+                float maxLen = 0f, maxH = 0f, maxD = 0f;
+                var report = new System.Text.StringBuilder();
+                foreach (var name in WoodTypes)
+                {
+                    var wv = new WoodVisual { Name = name };
+                    GameObject prefab = null;
+                    try { prefab = ObjectDB.instance.GetItemPrefab(name); } catch (Exception) { }
+                    if (prefab != null)
+                    {
+                        try { wv.Template = BuildWoodTemplate(prefab, name, out wv.Size); }
+                        catch (Exception e) { Plugin.Log?.LogWarning($"Wood Holder: could not prepare {name} visual: {e.Message}"); wv.Template = null; }
+                    }
+                    if (wv.Template != null)
+                    {
+                        wv.BasePos = wv.Template.transform.localPosition;
+                        wv.BaseRot = wv.Template.transform.localRotation;
+                        wv.BaseScale = wv.Template.transform.localScale;
+                        maxLen = Mathf.Max(maxLen, wv.Size.x);
+                        maxH = Mathf.Max(maxH, wv.Size.y);
+                        maxD = Mathf.Max(maxD, wv.Size.z);
+                        report.Append($" {name}={wv.Size.x:0.###}x{wv.Size.y:0.###}x{wv.Size.z:0.###}");
+                    }
+                    else report.Append($" {name}=fallback");
+                    _woodVisuals[name] = wv;
+                }
+                if (maxLen <= 0.01f) return false;
+                _refLen = maxLen; _refH = Mathf.Max(0.02f, maxH); _refD = Mathf.Max(0.02f, maxD);
+                // Types without a vanilla visual use a procedural log at the reference size.
+                foreach (var wv in _woodVisuals.Values)
+                    if (wv.Template == null) wv.Size = new Vector3(_refLen, _refH, _refD);
+                _woodReady = true;
+                RefreshIcons();
+                Plugin.Log?.LogInfo($"Wood Holder: 1:1 vanilla wood visuals (length x height x depth):{report}; rack reference {_refLen:0.###} x {_refH:0.###} x {_refD:0.###}.");
+                ApplyHolderScale(true);
+                return true;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log?.LogWarning($"Wood Holder: vanilla wood visual setup failed: {e.Message}");
+                return false;
+            }
+        }
+
+        private static GameObject BuildWoodTemplate(GameObject prefab, string name, out Vector3 size)
+        {
+            size = Vector3.zero;
+            var vis = Visuals.MakeVisual(prefab, _templateRoot.transform);
+            if (vis == null) return null;
+            vis.name = "sb_wood_template_" + name;
+            vis.transform.localPosition = Vector3.zero;
+            vis.transform.localRotation = Quaternion.identity;
+            var toRoot = _templateRoot.transform.worldToLocalMatrix;
+            if (!Visuals.TryGetLocalBounds(vis, toRoot, out var b0)) { UnityEngine.Object.DestroyImmediate(vis); return null; }
+            var pts = new List<Vector3>();
+            bool havePts = CollectWoodPoints(vis, toRoot, pts);
+            PrincipalAxes(havePts ? pts : null, b0, out var a0, out var a1, out var a2);
+            // Long axis along the rack (X); the wider cross axis across the rack depth (Z), so logs lie flat.
+            float e1 = ExtentAlong(havePts ? pts : null, b0, a1), e2 = ExtentAlong(havePts ? pts : null, b0, a2);
+            Vector3 wide = e1 >= e2 ? a1 : a2;
+            vis.transform.localRotation = FrameRotation(a0, wide, Vector3.right, Vector3.forward) * vis.transform.localRotation;
+            toRoot = _templateRoot.transform.worldToLocalMatrix;
+            if (!Visuals.TryGetLocalBounds(vis, toRoot, out var b)) { UnityEngine.Object.DestroyImmediate(vis); return null; }
+            if (b.size.y > b.size.z * 1.15f)
+            {
+                vis.transform.localRotation = Quaternion.Euler(90f, 0f, 0f) * vis.transform.localRotation;
+                if (!Visuals.TryGetLocalBounds(vis, toRoot, out b)) { UnityEngine.Object.DestroyImmediate(vis); return null; }
+            }
+            vis.transform.localPosition -= b.center;
+            if (!Visuals.TryGetLocalBounds(vis, toRoot, out b)) { UnityEngine.Object.DestroyImmediate(vis); return null; }
+            size = b.size;
+            if (size.x < 0.05f) { UnityEngine.Object.DestroyImmediate(vis); return null; }
+            return vis;
+        }
+
+        private static float ExtentAlong(List<Vector3> pts, Bounds b, Vector3 axis)
+        {
+            if (pts == null || pts.Count < 8)
+            {
+                var e = b.extents;
+                return 2f * (Mathf.Abs(axis.x) * e.x + Mathf.Abs(axis.y) * e.y + Mathf.Abs(axis.z) * e.z);
+            }
+            float mn = float.MaxValue, mx = float.MinValue;
+            foreach (var p in pts) { float d = Vector3.Dot(p, axis); if (d < mn) mn = d; if (d > mx) mx = d; }
+            return mx - mn;
+        }
+
+        private static bool CollectWoodPoints(GameObject vis, Matrix4x4 toRoot, List<Vector3> pts)
+        {
+            pts.Clear();
+            try
+            {
+                foreach (var mf in vis.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (mf == null || mf.sharedMesh == null) continue;
+                    var mr = mf.GetComponent<MeshRenderer>();
+                    if (mr != null && !mr.enabled) continue;
+                    var mesh = mf.sharedMesh;
+                    if (!mesh.isReadable) return false;
+                    var m = toRoot * mf.transform.localToWorldMatrix;
+                    foreach (var v in mesh.vertices) pts.Add(m.MultiplyPoint3x4(v));
+                }
+                return pts.Count >= 8;
+            }
+            catch (Exception) { return false; }
+        }
+
+        private static void PrincipalAxes(List<Vector3> pts, Bounds b, out Vector3 a0, out Vector3 a1, out Vector3 a2)
+        {
+            a0 = Vector3.right; a1 = Vector3.forward; a2 = Vector3.up;
+            if (pts == null || pts.Count < 8)
+            {
+                var s = b.size;
+                int l = s.x >= s.y && s.x >= s.z ? 0 : (s.y >= s.z ? 1 : 2);
+                a0 = l == 0 ? Vector3.right : (l == 1 ? Vector3.up : Vector3.forward);
+                a1 = l == 0 ? Vector3.forward : Vector3.right;
+                a2 = Vector3.Cross(a0, a1);
+                return;
+            }
+            Vector3 mean = Vector3.zero;
+            foreach (var p in pts) mean += p;
+            mean /= pts.Count;
+            double[,] c = new double[3, 3];
+            foreach (var p in pts)
+            {
+                Vector3 d = p - mean;
+                c[0, 0] += d.x * d.x; c[0, 1] += d.x * d.y; c[0, 2] += d.x * d.z;
+                c[1, 1] += d.y * d.y; c[1, 2] += d.y * d.z; c[2, 2] += d.z * d.z;
+            }
+            c[1, 0] = c[0, 1]; c[2, 0] = c[0, 2]; c[2, 1] = c[1, 2];
+            double[,] v = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+            for (int iter = 0; iter < 32; iter++)
+            {
+                int p = 0, q = 1;
+                double mx = Math.Abs(c[0, 1]);
+                if (Math.Abs(c[0, 2]) > mx) { mx = Math.Abs(c[0, 2]); p = 0; q = 2; }
+                if (Math.Abs(c[1, 2]) > mx) { mx = Math.Abs(c[1, 2]); p = 1; q = 2; }
+                if (mx < 1e-12) break;
+                double theta = 0.5 * Math.Atan2(2 * c[p, q], c[q, q] - c[p, p]);
+                double cs = Math.Cos(theta), sn = Math.Sin(theta);
+                for (int k = 0; k < 3; k++)
+                {
+                    double ckp = c[k, p], ckq = c[k, q];
+                    c[k, p] = cs * ckp - sn * ckq;
+                    c[k, q] = sn * ckp + cs * ckq;
+                }
+                for (int k = 0; k < 3; k++)
+                {
+                    double cpk = c[p, k], cqk = c[q, k];
+                    c[p, k] = cs * cpk - sn * cqk;
+                    c[q, k] = sn * cpk + cs * cqk;
+                    double vkp = v[k, p], vkq = v[k, q];
+                    v[k, p] = cs * vkp - sn * vkq;
+                    v[k, q] = sn * vkp + cs * vkq;
+                }
+            }
+            var order = new[] { 0, 1, 2 };
+            Array.Sort(order, (x, y) => c[y, y].CompareTo(c[x, x]));
+            Vector3 Col(int j) => new Vector3((float)v[0, j], (float)v[1, j], (float)v[2, j]).normalized;
+            a0 = Col(order[0]); a1 = Col(order[1]); a2 = Col(order[2]);
+        }
+
+        private static Quaternion FrameRotation(Vector3 srcLong, Vector3 srcWide, Vector3 dstLong, Vector3 dstWide)
+        {
+            Vector3 sL = srcLong.normalized;
+            Vector3 sW = (srcWide - sL * Vector3.Dot(srcWide, sL)).normalized;
+            Quaternion src = Quaternion.LookRotation(sL, sW);
+            Vector3 dL = dstLong.normalized;
+            Vector3 dW = (dstWide - dL * Vector3.Dot(dstWide, dL)).normalized;
+            Quaternion dst = Quaternion.LookRotation(dL, dW);
+            return dst * Quaternion.Inverse(src);
+        }
+
+        private static Mesh ScaledFrame(float sx, float sy, float sz)
+        {
+            if (_baseFrameMesh == null) return null;
+            if (Mathf.Abs(sx - 1f) < 1e-4f && Mathf.Abs(sy - 1f) < 1e-4f && Mathf.Abs(sz - 1f) < 1e-4f) return _baseFrameMesh;
+            var m = UnityEngine.Object.Instantiate(_baseFrameMesh);
+            m.name = "sb_bronze_wood_holder_frame_scaled";
+            var v = m.vertices;
+            for (int i = 0; i < v.Length; i++) v[i] = new Vector3(v[i].x * sx, v[i].y * sy, v[i].z * sz);
+            var n = m.normals;
+            m.vertices = v;
+            if (n != null && n.Length == v.Length)
+            {
+                for (int i = 0; i < n.Length; i++)
+                {
+                    var nn = new Vector3(n[i].x / sx, n[i].y / sy, n[i].z / sz);
+                    n[i] = nn.sqrMagnitude > 1e-12f ? nn.normalized : n[i];
+                }
+                m.normals = n;
+            }
+            else m.RecalculateNormals();
+            m.RecalculateBounds();
+            m.RecalculateTangents();
+            return m;
+        }
+
+        /// <summary>Re-renders tier icons if the vanilla wood visuals only became available after registration.</summary>
+        private static void RefreshIcons()
+        {
+            foreach (var hp in _holders.ToArray())
+            {
+                if (hp.Root == null || hp.Logs == null) continue;
+                var tier = TierOf(hp.Root.name.Replace("(Clone)", "").Trim());
+                if (tier == null || hp.Root.name.Contains("(Clone)")) continue;
+                try
+                {
+                    ApplyHolderScale(true);
+                    SetLogCount(hp.Logs, IconLogs, null, null, true);
+                    var icon = BarrelIcons.Render(hp.Root, tier.DisplayName);
+                    SetLogCount(hp.Logs, 0, null);
+                    var piece = hp.Root.GetComponent<Piece>();
+                    if (icon != null && piece != null) piece.m_icon = icon;
+                }
+                catch (Exception e) { Plugin.Log?.LogWarning($"{tier.DisplayName}: icon refresh failed: {e.Message}"); }
+            }
+        }
+
+        /// <summary>Scales every tier's frame, colliders and log layout to the measured 1:1 wood size and Visual Item Scale.</summary>
+        internal static void ApplyHolderScale(bool force)
+        {
+            float mul = VisualMul();
+            if (!force && Mathf.Abs(mul - _appliedMul) < 1e-4f && _appliedReady == _woodReady) return;
+            _appliedMul = mul;
+            _appliedReady = _woodReady;
+            float sx = SX(mul), sy = SY(mul), sz = SZ(mul);
+            var frame = _woodReady ? ScaledFrame(sx, sy, sz) : _baseFrameMesh;
+            var layout = LogLayout();
+            for (int h = _holders.Count - 1; h >= 0; h--)
+            {
+                var hp = _holders[h];
+                if (hp.Root == null) { _holders.RemoveAt(h); continue; }
+                try
+                {
+                    if (hp.Frame != null && frame != null) hp.Frame.sharedMesh = frame;
+                    for (int k = 0; k < hp.Cols.Count; k++)
+                    {
+                        var bc = hp.Cols[k];
+                        if (bc == null) continue;
+                        var c = hp.ColCenters[k]; var s = hp.ColSizes[k];
+                        if (_woodReady)
+                        {
+                            bc.center = new Vector3(c.x * sx, c.y * sy, c.z * sz);
+                            bc.size = new Vector3(s.x * sx, s.y * sy, s.z * sz);
+                        }
+                        else { bc.center = c; bc.size = s; }
+                    }
+                    if (hp.Logs != null) ApplyLayout(hp, layout, mul);
+                }
+                catch (Exception e) { Plugin.Log?.LogWarning($"Wood Holder: rescale failed: {e.Message}"); }
+            }
+            _layoutVersion++;
+        }
+
+        private static void ApplyLayout(HolderParts hp, List<LogPlacement> layout, float mul)
+        {
+            var logs = hp.Logs;
+            for (int i = 0; i < logs.childCount && i < layout.Count; i++)
+            {
+                var slot = logs.GetChild(i);
+                var L = layout[i];
+                slot.localPosition = L.Pos;
+                slot.localRotation = L.Rot;
+                // Procedural fallback log, sized to the reference wood when vanilla sizes are known.
+                var mf = slot.GetComponent<MeshFilter>();
+                if (mf != null)
+                {
+                    float halfLen = _woodReady ? _refLen * 0.5f * mul : L.HalfLen;
+                    float radius = _woodReady ? Mathf.Max(_refH, _refD) * 0.5f * mul : L.Radius;
+                    mf.sharedMesh = BuildLogMesh(halfLen, radius, L.Seed);
+                }
+                for (int k = 0; k < slot.childCount; k++)
+                {
+                    var ch = slot.GetChild(k);
+                    if (!ch.name.StartsWith(VisPrefix, StringComparison.Ordinal)) continue;
+                    string type = ch.name.Substring(VisPrefix.Length);
+                    if (_woodVisuals.TryGetValue(type, out var wv) && wv.Template != null)
+                    {
+                        ch.localPosition = wv.BasePos * mul;
+                        ch.localRotation = wv.BaseRot;
+                        ch.localScale = wv.BaseScale * mul;
+                    }
+                }
+            }
+        }
+
+        private static void EnsureSlotVisual(Transform slot, string type, HolderParts hp, float mul)
+        {
+            if (!_woodReady || !_woodVisuals.TryGetValue(type, out var wv) || wv.Template == null) return;
+            if (slot.Find(VisPrefix + type) != null) return;
+            var vis = UnityEngine.Object.Instantiate(wv.Template, slot, false);
+            vis.name = VisPrefix + type;
+            vis.transform.localPosition = wv.BasePos * mul;
+            vis.transform.localRotation = wv.BaseRot;
+            vis.transform.localScale = wv.BaseScale * mul;
+            SetLayerRecursive(vis.transform, slot.gameObject.layer);
+            vis.SetActive(false);
+        }
+
+        private static void SetLayerRecursive(Transform t, int layer)
+        {
+            t.gameObject.layer = layer;
+            for (int i = 0; i < t.childCount; i++) SetLayerRecursive(t.GetChild(i), layer);
+        }
+
+        private static HolderParts PartsOf(Transform logs)
+        {
+            foreach (var hp in _holders) if (hp.Logs == logs) return hp;
+            // Live instance cloned from a tier prefab: copy the prefab's collider records.
+            var root = logs.parent;
+            if (root == null) return null;
+            string pn = root.name.Replace("(Clone)", "").Trim();
+            HolderParts src = null;
+            foreach (var hp in _holders) if (hp.Root != null && hp.Root.name == pn) { src = hp; break; }
+            var np = new HolderParts { Root = root.gameObject, Logs = logs };
+            var ft = root.Find(FrameName);
+            np.Frame = ft != null ? ft.GetComponent<MeshFilter>() : null;
+            var ct = root.Find(ColliderName);
+            if (ct != null)
+            {
+                var cols = ct.GetComponents<BoxCollider>();
+                for (int k = 0; k < cols.Length; k++)
+                {
+                    np.Cols.Add(cols[k]);
+                    if (src != null && k < src.ColCenters.Count) { np.ColCenters.Add(src.ColCenters[k]); np.ColSizes.Add(src.ColSizes[k]); }
+                    else { np.ColCenters.Add(cols[k].center); np.ColSizes.Add(cols[k].size); }
+                }
+            }
+            _holders.Add(np);
+            // Bring an instance up to the current scale if it was cloned before a rescale.
+            return np;
+        }
+
     }
 
     /// <summary>Per placed Bronze Wood Holder: updates the visible log stack when the inventory changes or loads.</summary>
@@ -1242,6 +1699,16 @@ namespace SupplyBarrels
             inv.m_onChanged += _handler;
         }
 
+        internal static void RefreshAll()
+        {
+            foreach (var d in Live.ToArray())
+            {
+                if (d == null) continue;
+                d._signature = null;
+                d.OnChanged();
+            }
+        }
+
         private void OnChanged()
         {
             try { Refresh(); }
@@ -1261,14 +1728,16 @@ namespace SupplyBarrels
             if (_logs == null) _logs = transform.Find(BronzeWoodHolder.LogsName);
             if (_logs == null) return;
             if (_inventory == null) Hook();
-            int count = BronzeWoodHolder.Compute(_inventory, out var tints, out _, out _);
+            int count = BronzeWoodHolder.Compute(_inventory, out var tints, out _, out _, out var kinds);
             var sb = new System.Text.StringBuilder();
             sb.Append(count);
-            if (tints != null) foreach (var t in tints) sb.Append('|').Append(ColorUtility.ToHtmlStringRGB(t));
+            sb.Append('|').Append(BronzeWoodHolder.ShowLogs() ? '1' : '0');
+            sb.Append('|').Append(BronzeWoodHolder.VisualMul().ToString("0.###"));
+            if (kinds != null) foreach (var t in kinds) sb.Append('|').Append(t);
             string sig = sb.ToString();
             if (sig == _signature) return;
             _signature = sig;
-            BronzeWoodHolder.SetLogCount(_logs, count, tints);
+            BronzeWoodHolder.SetLogCount(_logs, count, tints, kinds, false);
         }
     }
 
