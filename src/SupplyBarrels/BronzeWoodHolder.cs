@@ -41,24 +41,13 @@ namespace SupplyBarrels
 
         public static readonly List<WoodHolderTier> Tiers = new List<WoodHolderTier>
         {
-            new WoodHolderTier { Prefab = "sb_wood_holder_wood",        DisplayName = "Wood Holder",              Style = "wood",        FrameWord = "weathered timber",          Columns = 2, Rows = 2, Station = CraftingStations.Workbench,   StationPrefab = "piece_workbench",   Costs = "Wood:8:True",         CostItem = "Wood",        CostAmount = 8 },
-            new WoodHolderTier { Prefab = "sb_wood_holder_copper",      DisplayName = "Copper Wood Holder",       Style = "copper",      FrameWord = "hammered copper",           Columns = 3, Rows = 2, Station = CraftingStations.Forge,       StationPrefab = "forge",             Costs = "Copper:6:True",       CostItem = "Copper",      CostAmount = 6 },
-            new WoodHolderTier { Prefab = "sb_wood_holder_bronze",      DisplayName = "Bronze Wood Holder",       Style = "bronze",      FrameWord = "hand-forged bronze",        Columns = 4, Rows = 2, Station = CraftingStations.Forge,       StationPrefab = "forge",             Costs = "Bronze:6:True",       CostItem = "Bronze",      CostAmount = 6 },
-            new WoodHolderTier { Prefab = "sb_wood_holder_iron",        DisplayName = "Iron Wood Holder",         Style = "iron",        FrameWord = "dark forged iron",          Columns = 4, Rows = 3, Station = CraftingStations.Forge,       StationPrefab = "forge",             Costs = "Iron:8:True",         CostItem = "Iron",        CostAmount = 8 },
-            new WoodHolderTier { Prefab = "sb_wood_holder_blackmetal",  DisplayName = "Black Metal Wood Holder",  Style = "blackmetal",  FrameWord = "black metal",               Columns = 5, Rows = 3, Station = CraftingStations.Forge,       StationPrefab = "forge",             Costs = "BlackMetal:8:True",   CostItem = "BlackMetal",  CostAmount = 8 },
-            new WoodHolderTier { Prefab = "sb_wood_holder_blackmarble", DisplayName = "Black Marble Wood Holder", Style = "blackmarble", FrameWord = "carved black marble",       Columns = 6, Rows = 3, Station = CraftingStations.Stonecutter, StationPrefab = "piece_stonecutter", Costs = "BlackMarble:8:True",  CostItem = "BlackMarble", CostAmount = 8 },
-            new WoodHolderTier { Prefab = "sb_wood_holder_crystal",     DisplayName = "Crystal Wood Holder",      Style = "crystal",     FrameWord = "faceted pale-blue crystal", Columns = 6, Rows = 4, Station = CraftingStations.Stonecutter, StationPrefab = "piece_stonecutter", Costs = "Crystal:8:True",      CostItem = "Crystal",     CostAmount = 8 },
-        };
-
-        internal static readonly Dictionary<string, Vector2Int> PreviousDefaultSizes = new Dictionary<string, Vector2Int>(StringComparer.Ordinal)
-        {
-            { "sb_wood_holder_wood", new Vector2Int(2, 2) },
-            { "sb_wood_holder_copper", new Vector2Int(4, 2) },
-            { "sb_wood_holder_bronze", new Vector2Int(4, 4) },
-            { "sb_wood_holder_iron", new Vector2Int(6, 5) },
-            { "sb_wood_holder_blackmetal", new Vector2Int(6, 6) },
-            { "sb_wood_holder_blackmarble", new Vector2Int(7, 6) },
-            { "sb_wood_holder_crystal", new Vector2Int(8, 6) },
+            new WoodHolderTier { Prefab = "sb_wood_holder_wood",        DisplayName = "Wood Holder",              Style = "wood",        FrameWord = "weathered timber",          Columns = 2, Rows = 2, Station = CraftingStations.Workbench,   StationPrefab = "piece_workbench",   Costs = "Wood:8:True",        CostItem = "Wood",        CostAmount = 8 },
+            new WoodHolderTier { Prefab = "sb_wood_holder_copper",      DisplayName = "Copper Wood Holder",       Style = "copper",      FrameWord = "hammered copper",           Columns = 4, Rows = 2, Station = CraftingStations.Forge,       StationPrefab = "forge",             Costs = "Copper:4:True",      CostItem = "Copper",      CostAmount = 4 },
+            new WoodHolderTier { Prefab = "sb_wood_holder_bronze",      DisplayName = "Bronze Wood Holder",       Style = "bronze",      FrameWord = "hand-forged bronze",        Columns = 4, Rows = 4, Station = CraftingStations.Forge,       StationPrefab = "forge",             Costs = "Bronze:4:True",      CostItem = "Bronze",      CostAmount = 4 },
+            new WoodHolderTier { Prefab = "sb_wood_holder_iron",        DisplayName = "Iron Wood Holder",         Style = "iron",        FrameWord = "dark forged iron",          Columns = 6, Rows = 5, Station = CraftingStations.Forge,       StationPrefab = "forge",             Costs = "Iron:4:True",        CostItem = "Iron",        CostAmount = 4 },
+            new WoodHolderTier { Prefab = "sb_wood_holder_blackmetal",  DisplayName = "Black Metal Wood Holder",  Style = "blackmetal",  FrameWord = "black metal",               Columns = 6, Rows = 6, Station = CraftingStations.Forge,       StationPrefab = "forge",             Costs = "BlackMetal:4:True",  CostItem = "BlackMetal",  CostAmount = 4 },
+            new WoodHolderTier { Prefab = "sb_wood_holder_blackmarble", DisplayName = "Black Marble Wood Holder", Style = "blackmarble", FrameWord = "carved black marble",       Columns = 7, Rows = 6, Station = CraftingStations.Stonecutter, StationPrefab = "piece_stonecutter", Costs = "BlackMarble:6:True", CostItem = "BlackMarble", CostAmount = 6 },
+            new WoodHolderTier { Prefab = "sb_wood_holder_crystal",     DisplayName = "Crystal Wood Holder",      Style = "crystal",     FrameWord = "faceted pale-blue crystal", Columns = 8, Rows = 6, Station = CraftingStations.Stonecutter, StationPrefab = "piece_stonecutter", Costs = "Crystal:6:True",     CostItem = "Crystal",     CostAmount = 6 },
         };
 
         public static WoodHolderTier TierOf(string prefab)
@@ -189,13 +178,7 @@ namespace SupplyBarrels
                 Enabled = rt.Enabled.Value,
                 CraftingStation = tier.Station,
             };
-            foreach (var part in tier.Costs.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
-            {
-                var bits = part.Split(':');
-                int amount = 1;
-                if (bits.Length > 1) int.TryParse(bits[1].Trim(), out amount);
-                cfg.AddRequirement(bits[0].Trim(), amount, true);
-            }
+            cfg.AddRequirement(tier.CostItem, tier.CostAmount, true);
 
             if (!PieceManager.Instance.AddPiece(new CustomPiece(clone, false, cfg)))
             {

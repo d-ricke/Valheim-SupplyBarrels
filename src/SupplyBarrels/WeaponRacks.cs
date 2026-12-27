@@ -235,6 +235,7 @@ namespace SupplyBarrels
             if (def.Wall)
             {
                 piece.m_notOnFloor = true;
+                piece.m_notOnTiltingSurface = false;
                 piece.m_noClipping = true;
                 piece.m_noInWater = true;
             }
@@ -290,12 +291,12 @@ namespace SupplyBarrels
                 r.enabled = false;
                 hidden++;
             }
-            int disabledCols = 0;
+            int destroyedCols = 0;
             foreach (var c in clone.GetComponentsInChildren<Collider>(true))
             {
                 if (c == null) continue;
-                c.enabled = false;
-                disabledCols++;
+                UnityEngine.Object.DestroyImmediate(c);
+                destroyedCols++;
             }
             container.m_open = null;
             container.m_closed = null;
@@ -354,7 +355,7 @@ namespace SupplyBarrels
             }
             catch (Exception e) { Plugin.Log?.LogWarning($"{def.DisplayName}: could not set wear type: {e.Message}"); }
 
-            Plugin.Log?.LogInfo($"{def.DisplayName}: hid {hidden} chest renderers, disabled {disabledCols} chest colliders; " +
+            Plugin.Log?.LogInfo($"{def.DisplayName}: hid {hidden} chest renderers, destroyed {destroyedCols} chest colliders; " +
                                 $"frame {frameMesh.vertexCount} verts; layer {layer}({LayerMask.LayerToName(layer)}); " +
                                 $"wood {(wood != null && wood.shader != null ? wood.shader.name : "none")}.");
         }

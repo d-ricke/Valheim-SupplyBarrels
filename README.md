@@ -27,7 +27,7 @@ Ooze and Guck barrels are omitted because OdinsFoodBarrels already provides them
 
 ## Barrels
 
-Open-top storage barrels. Default grid is 6x2 (12 slots). Each barrel accepts only its own item unless **Allowed Items** is changed. Most barrels cost 15 Bronze Nails + 6 Fine Wood at a Workbench and refund in full.
+Open-top storage barrels. Default grid is 6x2 (12 slots). Each barrel accepts only its own item unless **Allowed Items** is changed. Every barrel costs 15 Bronze Nails + 6 Fine Wood at a Workbench and refunds in full.
 
 | Barrel | Prefab | Item | Default build cost |
 |---|---|---|---|
@@ -39,9 +39,9 @@ Open-top storage barrels. Default grid is 6x2 (12 slots). Each barrel accepts on
 | Garlic Barrel | `sb_barrel_garlic` | `garlic` (Valharvest) | 15 Bronze Nails + 6 Fine Wood |
 | Pepper Barrel | `sb_barrel_pepper` | `pepper` (Valharvest) | 15 Bronze Nails + 6 Fine Wood |
 | Rice Barrel | `sb_barrel_rice` | `rice` (Valharvest) | 15 Bronze Nails + 6 Fine Wood |
-| Flint Barrel | `sb_barrel_flint` | `Flint` | 10 Wood + 4 Flint |
-| Feathers Barrel | `sb_barrel_feathers` | `Feathers` | 10 Wood + 6 Feathers |
-| Resin Barrel | `sb_barrel_resin` | `Resin` | 12 Wood + 10 Resin |
+| Flint Barrel | `sb_barrel_flint` | `Flint` | 15 Bronze Nails + 6 Fine Wood |
+| Feathers Barrel | `sb_barrel_feathers` | `Feathers` | 15 Bronze Nails + 6 Fine Wood |
+| Resin Barrel | `sb_barrel_resin` | `Resin` | 15 Bronze Nails + 6 Fine Wood |
 | Greydwarf Eye Barrel | `sb_barrel_greydwarfeye` | `GreydwarfEye` | 15 Bronze Nails + 6 Fine Wood |
 | Bone Fragments Barrel | `sb_barrel_bonefragments` | `BoneFragments` | 15 Bronze Nails + 6 Fine Wood |
 | Coal Barrel | `sb_barrel_coal` | `Coal` | 15 Bronze Nails + 6 Fine Wood |
@@ -70,7 +70,7 @@ Wall-mounted shelf, 6x2 by default. `Allowed Items` starts as `auto` and is fill
 
 ## Banquet Tables
 
-Banquet Tables are display containers for food, fish, meads and feasts. Slot counts stay configurable. Items already saved on a table still load if the allowed list later changes.
+Banquet Tables accept any item by default. Slot counts stay configurable. Items already saved on a table still load if the allowed list later changes.
 
 | Table | Prefab | Slots | Build cost | Station |
 |---|---|---|---|---|
@@ -79,7 +79,7 @@ Banquet Tables are display containers for food, fish, meads and feasts. Slot cou
 | Long Banquet Table | `sb_banquet_table_oak` | 8x4 (32) | 20 Fine Wood + 2 Tar + 20 Iron Nails | Workbench |
 | Black Marble Banquet Table | `sb_banquet_table_blackmarble` | 6x4 (24) | 6 Black Marble + 3 Copper | Stonecutter |
 
-`Allowed Items` = `auto` means serving items. A comma-separated prefab list limits the table further. Set `auto`, empty, `*` or `all` to restore the serving-item default.
+`Allowed Items` = `auto` means any item. A comma-separated prefab list limits the table to those items. Set `auto`, empty, `*` or `all` to allow anything again.
 
 ## Stone Round Table
 
@@ -124,12 +124,12 @@ Firewood cradles that store Wood, Fine Wood, Core Wood, Ancient Bark, Yggdrasil 
 | Holder | Prefab | Slots | Build cost | Station |
 |---|---|---|---|---|
 | Wood Holder | `sb_wood_holder_wood` | 2x2 (4) | 8 Wood | Workbench |
-| Copper Wood Holder | `sb_wood_holder_copper` | 3x2 (6) | 6 Copper | Forge |
-| Bronze Wood Holder | `sb_wood_holder_bronze` | 4x2 (8) | 6 Bronze | Forge |
-| Iron Wood Holder | `sb_wood_holder_iron` | 4x3 (12) | 8 Iron | Forge |
-| Black Metal Wood Holder | `sb_wood_holder_blackmetal` | 5x3 (15) | 8 Black Metal | Forge |
-| Black Marble Wood Holder | `sb_wood_holder_blackmarble` | 6x3 (18) | 8 Black Marble | Stonecutter |
-| Crystal Wood Holder | `sb_wood_holder_crystal` | 6x4 (24) | 8 Crystal | Stonecutter |
+| Copper Wood Holder | `sb_wood_holder_copper` | 4x2 (8) | 4 Copper | Forge |
+| Bronze Wood Holder | `sb_wood_holder_bronze` | 4x4 (16) | 4 Bronze | Forge |
+| Iron Wood Holder | `sb_wood_holder_iron` | 6x5 (30) | 4 Iron | Forge |
+| Black Metal Wood Holder | `sb_wood_holder_blackmetal` | 6x6 (36) | 4 Black Metal | Forge |
+| Black Marble Wood Holder | `sb_wood_holder_blackmarble` | 7x6 (42) | 6 Black Marble | Stonecutter |
+| Crystal Wood Holder | `sb_wood_holder_crystal` | 8x6 (48) | 6 Crystal | Stonecutter |
 
 ## Weapon Racks and Wall Arrow Rack
 

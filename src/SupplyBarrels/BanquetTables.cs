@@ -38,16 +38,16 @@ namespace SupplyBarrels
             // Wiki sizes (m): Table 2.5 x 1.2 top, Round table 2.5 diameter, Long heavy table ~4 x 2, Black marble table ~3 x 2.
             new BanquetTableDef { Prefab = "sb_banquet_table", DisplayName = "Banquet Table", BasePrefab = "piece_table",
                 Columns = 4, Rows = 4, Round = false, DefaultCosts = "FineWood:6:True", Station = CraftingStations.Workbench,
-                Description = "A banquet table for serving food, meads and feasts. Holds 16 stacks (4x4) and shows them on the tabletop in a loose spread." },
+                Description = "A banquet table for serving. Holds 16 items (4x4) and shows them on the tabletop in a loose spread." },
             new BanquetTableDef { Prefab = "sb_banquet_table_round", DisplayName = "Round Banquet Table", BasePrefab = "piece_table_round",
                 Columns = 6, Rows = 4, Round = true, DefaultCosts = "FineWood:10:True,Tar:2:True,IronNails:20:True", Station = CraftingStations.Workbench,
-                Description = "A round banquet table for serving food, meads and feasts. Holds 24 stacks (6x4) and shows them in rings spreading out from the centre of the tabletop." },
+                Description = "A round banquet table for serving. Holds 24 items (6x4) and shows them in rings spreading out from the centre of the tabletop." },
             new BanquetTableDef { Prefab = "sb_banquet_table_oak", DisplayName = "Long Banquet Table", BasePrefab = "piece_table_oak",
                 Columns = 8, Rows = 4, Round = false, DefaultCosts = "FineWood:20:True,Tar:2:True,IronNails:20:True", Station = CraftingStations.Workbench,
-                Description = "A long heavy banquet table for serving food, meads and feasts. Holds 32 stacks (8x4) and shows them on the tabletop in a loose spread." },
+                Description = "A long heavy banquet table for serving. Holds 32 items (8x4) and shows them on the tabletop in a loose spread." },
             new BanquetTableDef { Prefab = "sb_banquet_table_blackmarble", DisplayName = "Black Marble Banquet Table", BasePrefab = "piece_blackmarble_table",
                 Columns = 6, Rows = 4, Round = false, DefaultCosts = "BlackMarble:6:True,Copper:3:True", Station = CraftingStations.Stonecutter,
-                Description = "A black marble banquet table for serving food, meads and feasts. Holds 24 stacks (6x4) and shows them on the tabletop in a loose spread." },
+                Description = "A black marble banquet table for serving. Holds 24 items (6x4) and shows them on the tabletop in a loose spread." },
             // Stone Round Table: piece_table_round scaled to 1.30x radius, stone material, weapons only, count-based radial display.
             new BanquetTableDef { Prefab = StoneRoundTable.Prefab, DisplayName = "Stone Round Table", BasePrefab = "piece_table_round",
                 Columns = 4, Rows = 3, Round = true, DefaultCosts = "Stone:25:True", Station = CraftingStations.Stonecutter,
@@ -76,33 +76,14 @@ namespace SupplyBarrels
                 || t.Equals("all", StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>Food, fish, meads and feasts for banquet tables. Stone Round Table stays weapons-only.</summary>
-        public static bool IsServingItem(ItemDrop.ItemData item)
-        {
-            if (item?.m_shared == null) return false;
-            var t = item.m_shared.m_itemType;
-            if (t == ItemDrop.ItemData.ItemType.Consumable || t == ItemDrop.ItemData.ItemType.Fish) return true;
-            string prefab = BarrelLookup.ItemPrefabName(item) ?? "";
-            string shared = item.m_shared.m_name ?? "";
-            string n = (prefab + " " + shared).ToLowerInvariant();
-            return n.Contains("feast") || n.Contains("mead") || n.Contains("barleywine") || n.Contains("tankard");
-        }
-
-        /// <summary>
-        /// Banquet tables accept serving items when Allowed Items is auto; a list limits them further.
-        /// Saved contents still load even if the allowed list later changes.
-        /// </summary>
+        /// <summary>Banquet tables accept any item; if Allowed Items is a list, only items on that list.</summary>
         public static bool Allowed(BarrelRuntime rt, ItemDrop.ItemData item)
         {
             if (item == null) return true;
             // Stone Round Table: weapons only (in addition to any Allowed Items list).
             if (rt?.Def != null && rt.Def.Prefab == StoneRoundTable.Prefab && !StoneRoundTable.IsWeapon(item)) return false;
             Plugin.RefreshAllowed(rt);
-            if (rt.AllowedSet == null || rt.AllowedSet.Count == 0)
-            {
-                if (rt?.Def != null && rt.Def.Prefab == StoneRoundTable.Prefab) return true;
-                return IsServingItem(item);
-            }
+            if (rt.AllowedSet == null || rt.AllowedSet.Count == 0) return true;
             var name = BarrelLookup.ItemPrefabName(item);
             return name != null && rt.AllowedSet.Contains(name);
         }

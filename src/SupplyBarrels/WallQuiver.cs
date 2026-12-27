@@ -145,6 +145,7 @@ namespace SupplyBarrels
             piece.m_cultivatedGroundOnly = false;
             piece.m_inCeilingOnly = false;
             piece.m_notOnFloor = true;
+            piece.m_notOnTiltingSurface = false;
             piece.m_noClipping = true;
             piece.m_noInWater = true;
         }
@@ -290,12 +291,12 @@ namespace SupplyBarrels
                 r.enabled = false;
                 hidden++;
             }
-            int disabledCols = 0;
+            int destroyedCols = 0;
             foreach (var c in clone.GetComponentsInChildren<Collider>(true))
             {
                 if (c == null) continue;
-                c.enabled = false;
-                disabledCols++;
+                UnityEngine.Object.DestroyImmediate(c);
+                destroyedCols++;
             }
             // Remove snap points inherited from the chest so only our four remain.
             int removedSnaps = 0;
@@ -378,7 +379,7 @@ namespace SupplyBarrels
             }
             catch (Exception e) { Plugin.Log?.LogWarning($"{DisplayName}: could not set wear type: {e.Message}"); }
 
-            Plugin.Log?.LogInfo($"{DisplayName}: hid {hidden} chest renderers, disabled {disabledCols} chest colliders, removed {removedSnaps} inherited snap points; " +
+            Plugin.Log?.LogInfo($"{DisplayName}: hid {hidden} chest renderers, destroyed {destroyedCols} chest colliders, removed {removedSnaps} inherited snap points; " +
                                 $"frame {frameMesh.vertexCount} verts, {layout.Count} arrows + {layout.Count} bolts; layer {layer}({LayerMask.LayerToName(layer)}); " +
                                 $"wood {(fineWood != null && fineWood.shader != null ? fineWood.shader.name : "none")}.");
         }

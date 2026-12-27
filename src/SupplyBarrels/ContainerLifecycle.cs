@@ -33,13 +33,18 @@ namespace SupplyBarrels
         {
             private static void Prefix(Container __instance)
             {
-                ContainerSize.ApplyAwakePrefix(__instance);
+                try { ContainerSize.ApplyAwakePrefix(__instance); }
+                catch (Exception e) { Plugin.Log?.LogError($"SupplyBarrels: Container.Awake prefix failed (ignored): {e}"); }
             }
 
             private static void Postfix(Container __instance)
             {
-                ContainerSize.ApplyAwakePostfix(__instance);
-                RefreshDisplays(__instance);
+                try
+                {
+                    ContainerSize.ApplyAwakePostfix(__instance);
+                    RefreshDisplays(__instance);
+                }
+                catch (Exception e) { Plugin.Log?.LogError($"SupplyBarrels: Container.Awake postfix failed (ignored): {e}"); }
             }
         }
 
@@ -48,7 +53,8 @@ namespace SupplyBarrels
         {
             private static void Postfix(Container __instance)
             {
-                RefreshDisplays(__instance);
+                try { RefreshDisplays(__instance); }
+                catch (Exception e) { Plugin.Log?.LogError($"SupplyBarrels: Container.Load postfix failed (ignored): {e}"); }
             }
         }
     }

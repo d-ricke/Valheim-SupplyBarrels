@@ -4,7 +4,7 @@ All notable changes to SupplyBarrels are listed here. Versions follow the `0.0.x
 
 ## 0.0.17
 
-Quality, performance, packaging, balance and structure pass.
+Quality, performance, packaging and structure pass.
 
 ### Performance and config
 - Player inventories are cached as not-ours so pickup, craft and move no longer scan every `Container` on each call. PR #1 filter safety is unchanged: uninitialized and `sb_*` containers are still not cached as foreign, and a restriction error after a barrel is identified still fails closed.
@@ -22,18 +22,12 @@ Pieces are split across four Hammer categories:
 
 A one-time migration moves pieces whose Custom Build Category is still `Supply Barrels` onto the new tabs. Custom category names are kept.
 
-### Balance
-- Banquet Tables accept food, fish, meads and feasts by default. Slot counts stay configurable. Saved contents still load.
-- Wood Holder capacities and costs now sit with their biome tier:
-  - Wood Holder: 2x2, 8 Wood
-  - Copper: 3x2, 6 Copper
-  - Bronze: 4x2, 6 Bronze
-  - Iron: 4x3, 8 Iron
-  - Black Metal: 5x3, 8 Black Metal
-  - Black Marble: 6x3, 8 Black Marble
-  - Crystal: 6x4, 8 Crystal
-- Flint Barrel: 10 Wood + 4 Flint. Feathers Barrel: 10 Wood + 6 Feathers. Resin Barrel: 12 Wood + 10 Resin. Other barrels stay 15 Bronze Nails + 6 Fine Wood.
-- Existing configs that still have the old Wood Holder sizes or the old bronze recipe on Flint, Feathers or Resin barrels are migrated once.
+### Fixes
+- Wall Arrow Rack and Wall Weapon Rack clear `m_notOnTiltingSurface` inherited from `piece_chest_wood`, so wall placement works with `m_notOnFloor`. Inherited chest colliders are destroyed rather than left disabled. The Potion Shelf chest fallback uses the same wall flags.
+- Live barrel fill rebuild uses the open-top `New` child instead of treating every barrel as open-top whenever OdinsFoodBarrels is loaded.
+- Prefab lookup no longer returns a match that is missing a required `Container`.
+- Water Barrel live refresh applies `Visual Item Scale`.
+- Container lifecycle Harmony patches catch exceptions at the patch boundary.
 
 ### Packaging
 - Fresh clones build from public NuGet reference packs. A local Valheim install can still be used through `VALHEIM_INSTALL` or MSBuild properties.

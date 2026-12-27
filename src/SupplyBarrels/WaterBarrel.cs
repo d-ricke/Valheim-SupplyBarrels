@@ -182,13 +182,17 @@ namespace SupplyBarrels
                 if (holder != null) holder.gameObject.SetActive(false);
                 return;
             }
-            if (holder != null)
+            if (holder == null)
             {
-                holder.gameObject.SetActive(true);
-                return;
+                try { AddWaterSurface(barrel, _builtLarge); }
+                catch (Exception e) { Plugin.Log?.LogWarning($"Could not add the water surface to {DisplayName}: {e.Message}"); }
+                holder = barrel.transform.Find(HolderName);
             }
-            try { AddWaterSurface(barrel, _builtLarge); }
-            catch (Exception e) { Plugin.Log?.LogWarning($"Could not add the water surface to {DisplayName}: {e.Message}"); }
+            if (holder == null) return;
+            holder.gameObject.SetActive(true);
+            float scale = Plugin.VisualScale != null ? Mathf.Clamp(Plugin.VisualScale.Value, 0.2f, 3f) : 1f;
+            var surface = holder.Find(SurfaceName);
+            if (surface != null) surface.localScale = new Vector3(scale, 1f, scale);
         }
 
         // ------------------------------------------------------------ clearing the cloudberries
@@ -297,6 +301,8 @@ namespace SupplyBarrels
             surf.layer = barrel.layer;
             surf.transform.localPosition = new Vector3(center.x, waterY, center.z);
             surf.AddComponent<MeshFilter>().sharedMesh = MakeDisc(radius, 48);
+            float scale = Plugin.VisualScale != null ? Mathf.Clamp(Plugin.VisualScale.Value, 0.2f, 3f) : 1f;
+            surf.transform.localScale = new Vector3(scale, 1f, scale);
             var mr = surf.AddComponent<MeshRenderer>();
             mr.sharedMaterial = mat;
             mr.shadowCastingMode = ShadowCastingMode.Off;

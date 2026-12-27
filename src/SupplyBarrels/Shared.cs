@@ -13,24 +13,25 @@ namespace SupplyBarrels
         {
             if (string.IsNullOrEmpty(name)) return null;
             var go = PrefabManager.Instance.GetPrefab(name);
-            if (go != null)
-            {
-                if (needContainer && go.GetComponent<Container>() == null) { /* keep searching assets */ }
-                else if (needPiece && go.GetComponent<Piece>() == null) { }
-                else return go;
-            }
+            if (Satisfies(go, needContainer, needPiece)) return go;
             try
             {
                 foreach (var c in Resources.FindObjectsOfTypeAll<GameObject>())
                 {
                     if (c == null || c.name != name || c.scene.IsValid()) continue;
-                    if (needContainer && c.GetComponent<Container>() == null) continue;
-                    if (needPiece && c.GetComponent<Piece>() == null) continue;
-                    return c;
+                    if (Satisfies(c, needContainer, needPiece)) return c;
                 }
             }
             catch (Exception e) { Plugin.Log?.LogWarning($"SupplyBarrels: search for {name} failed: {e.Message}"); }
-            return go;
+            return null;
+        }
+
+        private static bool Satisfies(GameObject go, bool needContainer, bool needPiece)
+        {
+            if (go == null) return false;
+            if (needContainer && go.GetComponent<Container>() == null) return false;
+            if (needPiece && go.GetComponent<Piece>() == null) return false;
+            return true;
         }
 
         public static CraftingStation FindStation(string prefabName)

@@ -40,7 +40,9 @@ namespace SupplyBarrels
             if (!show) return;
             var itemPrefab = Plugin.FindItemPrefab(rt.Def.Item);
             if (itemPrefab == null) return;
-            bool openTop = barrel.transform.Find("New") != null || Plugin.FindOdinCarrotBarrel() != null;
+            // Open-top OdinsFoodBarrels clones keep a "New" child. Do not treat every barrel as open-top
+            // just because OH_Carrots is loaded; fallback piece_chest_barrel / piece_chest_wood fills sit on the lid.
+            bool openTop = barrel.transform.Find("New") != null;
             try
             {
                 if (string.Equals(rt.Def.Item, "rice", StringComparison.OrdinalIgnoreCase))
