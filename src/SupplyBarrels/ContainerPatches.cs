@@ -225,6 +225,30 @@ namespace SupplyBarrels
                 if (_loadingDepth > 0 || inv == null || item == null) return true;
                 rt = BarrelLookup.ForInventory(inv);
                 if (rt == null) return true;
+                if (rt.Def.IsEggCrate)
+                {
+                    if (EggCrate.Allowed(rt, item)) return true;
+                    if (notify) Notify(item, rt);
+                    return false;
+                }
+                if (rt.Def.IsIngotPallet)
+                {
+                    if (IngotPallet.Allowed(rt, item)) return true;
+                    if (notify) Notify(item, rt);
+                    return false;
+                }
+                if (rt.Def.IsArrowQuiver)
+                {
+                    if (WallQuiver.Allowed(rt, item)) return true;
+                    if (notify) Notify(item, rt);
+                    return false;
+                }
+                if (rt.Def.IsWeaponRack)
+                {
+                    if (WeaponRacks.Allowed(rt, item)) return true;
+                    if (notify) Notify(item, rt);
+                    return false;
+                }
                 if (rt.Def.IsBanquetTable)
                 {
                     if (BanquetTables.Allowed(rt, item)) return true;
@@ -264,7 +288,15 @@ namespace SupplyBarrels
                 string itemName = item.m_shared?.m_name ?? "";
                 if (Localization.instance != null) itemName = Localization.instance.Localize(itemName);
                 // Valheim 1.0: MessageHud.ShowMessage(MessageType type, string text, int amount = 0, Sprite icon = null, bool showDespiteHiddenHUD = false, bool log = true)
-                string text = rt.Def.Prefab == StoneRoundTable.Prefab
+                string text = rt.Def.IsEggCrate
+                    ? "Egg Crate only accepts eggs"
+                    : rt.Def.IsIngotPallet
+                    ? "Ingot Pallet only accepts metal ingots"
+                    : rt.Def.IsArrowQuiver
+                    ? $"{rt.Def.DisplayName} only accepts arrows and bolts"
+                    : rt.Def.IsWeaponRack
+                    ? $"{rt.Def.DisplayName} only accepts weapons, shields and tools"
+                    : rt.Def.Prefab == StoneRoundTable.Prefab
                     ? $"{rt.Def.DisplayName} only accepts weapons"
                     : rt.Def.IsBanquetTable
                     ? $"{itemName} cannot be placed on the {rt.Def.DisplayName}"

@@ -478,7 +478,7 @@ namespace SupplyBarrels
             return true;
         }
 
-        private static Bounds TransformBounds(Bounds b, Matrix4x4 m)
+        internal static Bounds TransformBounds(Bounds b, Matrix4x4 m)
         {
             var r = new Bounds();
             bool any = false;
@@ -488,7 +488,7 @@ namespace SupplyBarrels
 
         public static bool TryGetBounds(GameObject go, out Bounds bounds) => TryGetWorldBounds(go, out bounds);
 
-        private static bool TryGetWorldBounds(GameObject go, out Bounds bounds)
+        internal static bool TryGetWorldBounds(GameObject go, out Bounds bounds)
         {
             bounds = new Bounds();
             bool any = false;
@@ -833,8 +833,10 @@ namespace SupplyBarrels
 
         /// <summary>
         /// Rice Barrel fill: plain white rice instead of Valharvest's rice plant mesh. A warm-white grain bed
-        /// (flattened dome) fills the open top just under the rim, with small elongated white grains scattered on it.
-        /// The grain material is borrowed from the rice item when possible so the lighting matches the game.
+        /// (flattened dome) fills the open top just under the rim, covered by 4 dense, overlapping layers of small
+        /// elongated white grains (jittered hex grids, each layer offset) that reach the inner barrel rim.
+        /// All grains are combined into one mesh. The grain material is borrowed from the rice item when possible
+        /// so the lighting matches the game.
         /// </summary>
         public static void AddRiceFill(GameObject barrel, GameObject ricePrefab, float scaleMul, bool openTop)
         {
@@ -869,37 +871,78 @@ namespace SupplyBarrels
             bed.AddComponent<MeshRenderer>().sharedMaterial = _riceBedMat;
             bed.transform.localPosition = new Vector3(center.x, bedEdgeY, center.z);
 
-            // Grains scattered on the dome, lying flat along the surface.
-            var rng = new System.Random(1234);
-            int grains = 70;
+            // 4 layers of grains on the dome, lying along the surface.
+            const int layers = 4;
             float grainLen = 0.075f * rimRadius * 2f * mul;
             float grainWid = grainLen * 0.34f;
+            float grainH = grainWid * 0.76f;
             var grainMesh = MakeGrain(grainLen, grainWid);
+            var gv = grainMesh.vertices;
+            var gn = grainMesh.normals;
+            var gt = grainMesh.triangles;
+
+            var rng = new System.Random(1234);
+            float spacing = grainLen * 0.62f;          // closer than a grain length: neighbours overlap
+            float rowStep = spacing * 0.8660254f;
+            float maxCentre = bedR - grainLen * 0.30f;  // grain ends reach the inner rim
+            var verts = new List<Vector3>();
+            var norms = new List<Vector3>();
+            var tris = new List<int>();
             int placed = 0;
-            for (int i = 0; i < grains; i++)
+            for (int layer = 0; layer < layers; layer++)
             {
-                // even-ish coverage: sunflower spiral
-                float t = (i + 0.5f) / grains;
-                float rr = Mathf.Sqrt(t) * bedR * 0.93f;
-                float ang = i * 2.399963f + (float)rng.NextDouble() * 0.3f;
-                float x = Mathf.Cos(ang) * rr, z = Mathf.Sin(ang) * rr;
-                float q = Mathf.Clamp01((x * x + z * z) / (bedR * bedR));
-                float y = bedEdgeY + domeH * (1f - q) + grainWid * 0.25f;
-                var g = new GameObject("sb_rice_grain");
-                g.transform.SetParent(holder.transform, false);
-                g.layer = barrel.layer;
-                g.AddComponent<MeshFilter>().sharedMesh = grainMesh;
-                g.AddComponent<MeshRenderer>().sharedMaterial = _riceGrainMat;
-                g.transform.localPosition = new Vector3(center.x + x, y, center.z + z);
-                // tilt with the dome slope
-                Vector3 n = new Vector3(x / (bedR * bedR) * domeH, 1f, z / (bedR * bedR) * domeH).normalized;
-                float yaw = (float)rng.NextDouble() * 360f;
-                g.transform.localRotation = Quaternion.FromToRotation(Vector3.up, n) * Quaternion.Euler(0f, yaw, 0f);
-                float s = 0.85f + (float)rng.NextDouble() * 0.3f;
-                g.transform.localScale = new Vector3(s, s, s);
-                placed++;
+                // each layer shifted by a fraction of the spacing so gaps of the layer below are covered
+                float ox = (layer % 2) * spacing * 0.5f + (layer >= 2 ? spacing * 0.25f : 0f);
+                float oz = (layer >= 2 ? rowStep * 0.5f : 0f) + (layer == 3 ? rowStep * 0.25f : 0f);
+                float layerYaw = layer * 23f;
+                int rows = Mathf.CeilToInt(bedR / rowStep) + 1;
+                int cols = Mathf.CeilToInt(bedR / spacing) + 1;
+                for (int j = -rows; j <= rows; j++)
+                {
+                    for (int i = -cols; i <= cols; i++)
+                    {
+                        float x = i * spacing + ((j & 1) != 0 ? spacing * 0.5f : 0f) + ox - spacing * 0.25f;
+                        float z = j * rowStep + oz - rowStep * 0.25f;
+                        x += ((float)rng.NextDouble() - 0.5f) * spacing * 0.45f;
+                        z += ((float)rng.NextDouble() - 0.5f) * spacing * 0.45f;
+                        float d = Mathf.Sqrt(x * x + z * z);
+                        if (d > maxCentre) continue;
+
+                        float q = Mathf.Clamp01((x * x + z * z) / (bedR * bedR));
+                        // lower layers sink slightly into the bed; each next layer sits about half a grain higher
+                        float y = bedEdgeY + domeH * (1f - q) + grainH * (0.05f + 0.45f * layer);
+                        Vector3 n = new Vector3(x / (bedR * bedR) * domeH * 2f, 1f, z / (bedR * bedR) * domeH * 2f).normalized;
+                        float yaw = layerYaw + (float)rng.NextDouble() * 360f;
+                        float tilt = ((float)rng.NextDouble() - 0.5f) * 24f;
+                        Quaternion rot = Quaternion.FromToRotation(Vector3.up, n) * Quaternion.Euler(tilt, yaw, tilt * 0.5f);
+                        float sc = 0.88f + (float)rng.NextDouble() * 0.24f;
+                        Vector3 pos = new Vector3(x, y, z);
+
+                        int baseIdx = verts.Count;
+                        for (int k = 0; k < gv.Length; k++)
+                        {
+                            verts.Add(pos + rot * (gv[k] * sc));
+                            norms.Add(rot * gn[k]);
+                        }
+                        for (int k = 0; k < gt.Length; k++) tris.Add(baseIdx + gt[k]);
+                        placed++;
+                    }
+                }
             }
-            Plugin.Log.LogInfo($"SupplyBarrels: {barrel.name} fill: white rice bed (radius {bedR:0.###}, dome {domeH:0.###}) with {placed} grains, grain length {grainLen:0.###}.");
+            var combined = new Mesh { name = "sb_rice_grains" };
+            if (verts.Count > 65000) combined.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            combined.SetVertices(verts);
+            combined.SetNormals(norms);
+            combined.SetTriangles(tris, 0);
+            combined.RecalculateBounds();
+            var grainsGo = new GameObject("sb_rice_grains");
+            grainsGo.transform.SetParent(holder.transform, false);
+            grainsGo.layer = barrel.layer;
+            grainsGo.transform.localPosition = new Vector3(center.x, 0f, center.z);
+            grainsGo.AddComponent<MeshFilter>().sharedMesh = combined;
+            grainsGo.AddComponent<MeshRenderer>().sharedMaterial = _riceGrainMat;
+
+            Plugin.Log.LogInfo($"SupplyBarrels: {barrel.name} fill: white rice bed (radius {bedR:0.###}, dome {domeH:0.###}) with {placed} grains in {layers} layers, grain length {grainLen:0.###}.");
         }
 
         private static void EnsureRiceMaterials(GameObject barrel, GameObject ricePrefab)

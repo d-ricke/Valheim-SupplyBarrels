@@ -23,6 +23,12 @@ namespace SupplyBarrels
         public bool IsPotionShelf;
         public bool IsMaterialStack;
         public bool IsBanquetTable;
+        public bool IsWaterBarrel;
+        public bool IsWoodHolder;
+        public bool IsWeaponRack;
+        public bool IsArrowQuiver;
+        public bool IsIngotPallet;
+        public bool IsEggCrate;
         public int DefaultColumns;
         public int DefaultRows;
         public string DefaultCosts;
@@ -78,7 +84,7 @@ namespace SupplyBarrels
     {
         public const string PluginGuid = "com.daeth.supplybarrels";
         public const string PluginName = "SupplyBarrels";
-        public const string PluginVersion = "0.0.14";
+        public const string PluginVersion = "0.0.16";
         public const string Category = "Supply Barrels";
         internal const string OdinFoodBarrelsGuid = "gravebear.odinsfoodbarrels";
         internal const string OdinCarrotBarrel = "OH_Carrots";
@@ -91,6 +97,7 @@ namespace SupplyBarrels
         internal const string DefaultCraftingCosts = "BronzeNails:15:True,FineWood:6:True";
         internal static ConfigEntry<bool> ShowVisualItems;
         internal static ConfigEntry<float> VisualScale;
+        internal static ConfigEntry<bool> EggCrateOneToOne;
         internal static ConfigEntry<bool> FreeBanquetBuilds;
 
         internal static readonly Dictionary<string, BarrelRuntime> BarrelsByPrefab =
@@ -125,10 +132,22 @@ namespace SupplyBarrels
             new BarrelDef { Prefab = "sb_barrel_ironnails",     DisplayName = "Iron Nails Barrel",      Item = "IronNails",     ItemAmount = 10 },
             // Wall-mounted Potion Shelf built from OdinsFoodBarrels' Spice Shelf.
             new BarrelDef { Prefab = PotionShelf.Prefab, DisplayName = PotionShelf.DisplayName, Item = "", ItemAmount = 0, IsPotionShelf = true, DefaultCosts = PotionShelf.DefaultCraftingCosts },
+            // Water Barrel: OdinsFoodBarrels' larger (Cloudberry) barrel with a Water Well style surface.
+            WaterBarrel.MakeDef(),
+            // Wood Holders: 7 material tiers of the same firewood cradle; each stores wood and shows logs as it fills.
         };
 
         static Plugin()
         {
+            Definitions.AddRange(BronzeWoodHolder.MakeDefs());
+            // Weapon & Tool Racks: wall-mounted (6x1) and freestanding A-frame (4x2); store weapons, shields, torches and tools.
+            Definitions.AddRange(WeaponRacks.MakeDefs());
+            // Wall Arrow Rack: two fine-wood wall hooks cradling one horizontal bundle of arrows/bolts (1x1).
+            Definitions.Add(WallQuiver.MakeDef());
+            // Ingot Pallet: low timber pallet container (2x1) showing one stacked bar per stored ingot, up to 50.
+            Definitions.Add(IngotPallet.MakeDef());
+            // Egg Crate: Valharvest Food Crate clone (4x2) showing a pyramid of eggs, 1-to-1 by default, up to 50.
+            Definitions.Add(EggCrate.MakeDef());
             // Banquet tables: vanilla tables turned into containers that accept any item; slot grids scale with tabletop area.
             foreach (var bt in BanquetTables.Definitions)
                 Definitions.Add(new BarrelDef { Prefab = bt.Prefab, DisplayName = bt.DisplayName, Item = "", IsBanquetTable = true,
@@ -165,10 +184,14 @@ namespace SupplyBarrels
         {
             ShowVisualItems = Config.Bind("General", "Show Items On Top", true,
                 new ConfigDescription("Show a mound of the stored item in the open top of each barrel."));
+            EggCrateOneToOne = Config.Bind("Egg Crate", "Egg Crate 1:1 Mode", true,
+                "Egg Crate: on (default) = one egg shown in the pyramid for each egg stored (up to the 50-egg pyramid). Off = the pyramid fills proportionally to how full the crate is.");
+            EggCrateOneToOne.SettingChanged += (_, __) => Safe(EggCrateDisplay.RefreshAll, "Egg Crate 1:1 Mode");
+
             VisualScale = Config.Bind("General", "Visual Item Scale", 1f,
                 new ConfigDescription("Multiplier for the size of the items shown in the barrels.", new AcceptableValueRange<float>(0.2f, 3f)));
-            ShowVisualItems.SettingChanged += (_, __) => { Safe(PotionShelfDisplay.RefreshAll, "Show Items On Top"); Safe(BanquetTableVisuals.RefreshAll, "Show Items On Top"); };
-            VisualScale.SettingChanged += (_, __) => { Safe(PotionShelfDisplay.RefreshAll, "Visual Item Scale"); Safe(BanquetTableVisuals.RefreshAll, "Visual Item Scale"); };
+            ShowVisualItems.SettingChanged += (_, __) => { Safe(PotionShelfDisplay.RefreshAll, "Show Items On Top"); Safe(BanquetTableVisuals.RefreshAll, "Show Items On Top"); Safe(WeaponRackDisplay.RefreshAll, "Show Items On Top"); Safe(WallQuiverDisplay.RefreshAll, "Show Items On Top"); Safe(IngotPalletDisplay.RefreshAll, "Show Items On Top"); Safe(EggCrateDisplay.RefreshAll, "Show Items On Top"); };
+            VisualScale.SettingChanged += (_, __) => { Safe(PotionShelfDisplay.RefreshAll, "Visual Item Scale"); Safe(BanquetTableVisuals.RefreshAll, "Visual Item Scale"); Safe(WeaponRackDisplay.RefreshAll, "Visual Item Scale"); Safe(WallQuiverDisplay.RefreshAll, "Visual Item Scale"); Safe(IngotPalletDisplay.RefreshAll, "Visual Item Scale"); Safe(EggCrateDisplay.RefreshAll, "Visual Item Scale"); };
             FreeBanquetBuilds = Config.Bind("General", "Free Banquet Table Builds (Testing)", false,
                 new ConfigDescription("Testing only: when true, all four Banquet Tables and the Stone Round Table are free to build and need no crafting station, so they are available in the Hammer from the start. Set to false to restore each table's normal Crafting Costs and crafting station (Workbench or Stonecutter)."));
             FreeBanquetBuilds.SettingChanged += (_, __) => Safe(ApplyFreeBanquetBuilds, "Free Banquet Table Builds (Testing)");
@@ -215,11 +238,19 @@ namespace SupplyBarrels
                         new ConfigurationManagerAttributes { Order = --order, Category = sec }));
                 // Material stacks are not containers: no Allowed Items and no [Container Sizes] entry.
                 if (!def.IsMaterialStack)
-                rt.AllowedItems = Config.Bind(sec, "Allowed Items", def.IsPotionShelf || def.IsBanquetTable ? PotionShelf.AutoAllowed : def.Item,
+                rt.AllowedItems = Config.Bind(sec, "Allowed Items", def.IsPotionShelf || def.IsBanquetTable || def.IsWeaponRack || def.IsArrowQuiver || def.IsIngotPallet || def.IsEggCrate ? PotionShelf.AutoAllowed : def.Item,
                     new ConfigDescription(def.Prefab == StoneRoundTable.Prefab
                         ? $"{sec}: always weapons only (swords, axes, maces, knives, spears, polearms, bows, crossbows, staves). \"auto\" = any weapon; a comma-separated list of item prefab names limits it further to those weapons."
                         : def.IsBanquetTable
                         ? $"{sec}: \"auto\" = any item (food, meads, trophies, materials, anything). Or a comma-separated list of item prefab names to limit the table to those items."
+                        : def.IsWeaponRack
+                        ? $"{sec}: \"auto\" = any normal weapon, shield, torch or tool (swords, axes, maces, knives, spears, polearms, bows, crossbows, staves, shields, torches, pickaxes, hammers, hoes, cultivators, scythes...). Or a comma-separated list of item prefab names to limit the rack to those items."
+                        : def.IsEggCrate
+                        ? $"{sec}: \"auto\" = all eggs (Chicken Egg, Asksvin Egg, plus any item whose prefab or name contains *egg*, except Dragon Eggs). Or a comma-separated list of item prefab names to limit the crate to those items."
+                        : def.IsIngotPallet
+                        ? $"{sec}: \"auto\" = all metal ingots (Tin, Copper, Bronze, Iron, Silver, Black Metal, Flametal, plus modded items named *ingot* or metal bars). Or a comma-separated list of item prefab names to limit the pallet to those items."
+                        : def.IsArrowQuiver
+                        ? $"{sec}: \"auto\" = all arrows and crossbow bolts (vanilla and modded). Or a comma-separated list of item prefab names to limit the rack to those items."
                         : def.IsPotionShelf
                         ? $"{sec}: comma-separated item prefab names allowed. \"auto\" = all Mead* potions (not MeadBase* fermenter bases) plus BarleyWine; detected at load and written here so it can be edited."
                         : $"Comma-separated item prefab names that may be stored in the {sec}.", null,
@@ -242,12 +273,12 @@ namespace SupplyBarrels
             {
                 var rt = BarrelsByPrefab[def.Prefab];
                 string label = def.DisplayName;
-                rt.Columns = Config.Bind("Container Sizes", label + " - Columns", def.IsBanquetTable ? def.DefaultColumns : DefaultColumns,
+                rt.Columns = Config.Bind("Container Sizes", label + " - Columns", def.IsBanquetTable || def.IsWoodHolder || def.IsIngotPallet || def.IsEggCrate || (def.IsWeaponRack || def.IsArrowQuiver) ? def.DefaultColumns : DefaultColumns,
                     new ConfigDescription($"Number of columns (slots per row) in the {label} storage.", new AcceptableValueRange<int>(1, 8)));
-                rt.Rows = Config.Bind("Container Sizes", label + " - Rows", def.IsBanquetTable ? def.DefaultRows : DefaultRows,
+                rt.Rows = Config.Bind("Container Sizes", label + " - Rows", def.IsBanquetTable || def.IsWoodHolder || def.IsIngotPallet || def.IsEggCrate || (def.IsWeaponRack || def.IsArrowQuiver) ? def.DefaultRows : DefaultRows,
                     new ConfigDescription($"Number of rows in the {label} storage.", new AcceptableValueRange<int>(1, 20)));
-                if (!def.IsBanquetTable && legacyCols.HasValue && !savedKeys.Contains("Container Sizes|" + label + " - Columns")) rt.Columns.Value = legacyCols.Value;
-                if (!def.IsBanquetTable && legacyRows.HasValue && !savedKeys.Contains("Container Sizes|" + label + " - Rows")) rt.Rows.Value = legacyRows.Value;
+                if (!def.IsBanquetTable && !def.IsWoodHolder && !def.IsIngotPallet && !(def.IsWeaponRack || def.IsArrowQuiver) && legacyCols.HasValue && !savedKeys.Contains("Container Sizes|" + label + " - Columns")) rt.Columns.Value = legacyCols.Value;
+                if (!def.IsBanquetTable && !def.IsWoodHolder && !def.IsIngotPallet && !(def.IsWeaponRack || def.IsArrowQuiver) && legacyRows.HasValue && !savedKeys.Contains("Container Sizes|" + label + " - Rows")) rt.Rows.Value = legacyRows.Value;
                 rt.Columns.SettingChanged += (_, __) => Safe(ContainerSize.UpdateLive, "Columns");
                 rt.Rows.SettingChanged += (_, __) => Safe(ContainerSize.UpdateLive, "Rows");
             }
@@ -615,6 +646,12 @@ namespace SupplyBarrels
             BanquetTables.RegisterAll(_registeredPrefabs, inMainScene);
             if (_registeredPrefabs.Count >= Definitions.Count) return;
             RegisterPotionShelf(inMainScene);
+            RegisterWaterBarrel(inMainScene);
+            RegisterBronzeWoodHolder(inMainScene);
+            RegisterWeaponRacks(inMainScene);
+            RegisterWallQuiver(inMainScene);
+            RegisterIngotPallet(inMainScene);
+            RegisterEggCrate(inMainScene);
 
             // Prefer OdinsFoodBarrels' Carrot Barrel so we get its open-top barrel model, size and collider.
             string baseName = OdinCarrotBarrel;
@@ -639,7 +676,7 @@ namespace SupplyBarrels
             int made = 0;
             foreach (var def in Definitions)
             {
-                if (def.IsPotionShelf) continue;
+                if (def.IsPotionShelf || def.IsWoodHolder || def.IsWeaponRack || def.IsArrowQuiver || def.IsIngotPallet || def.IsEggCrate) continue;
                 if (_registeredPrefabs.Contains(def.Prefab)) continue;
                 var rt = BarrelsByPrefab[def.Prefab];
                 GameObject itemPrefab = FindItemPrefab(def.Item);
@@ -683,6 +720,78 @@ namespace SupplyBarrels
             catch (Exception e) { Log.LogError($"Failed to create Potion Shelf: {e}"); }
         }
 
+        private void RegisterWaterBarrel(bool inMainScene)
+        {
+            if (_registeredPrefabs.Contains(WaterBarrel.Prefab)) return;
+            try
+            {
+                if (WaterBarrel.Register(BarrelsByPrefab[WaterBarrel.Prefab], inMainScene))
+                    _registeredPrefabs.Add(WaterBarrel.Prefab);
+            }
+            catch (Exception e) { Log.LogError($"Failed to create Water Barrel: {e}"); }
+        }
+
+        private void RegisterBronzeWoodHolder(bool inMainScene)
+        {
+            foreach (var tier in BronzeWoodHolder.Tiers)
+            {
+                if (_registeredPrefabs.Contains(tier.Prefab)) continue;
+                try
+                {
+                    if (BronzeWoodHolder.Register(BarrelsByPrefab[tier.Prefab], inMainScene))
+                        _registeredPrefabs.Add(tier.Prefab);
+                }
+                catch (Exception e) { Log.LogError($"Failed to create {tier.DisplayName}: {e}"); }
+            }
+        }
+
+        private void RegisterWeaponRacks(bool inMainScene)
+        {
+            foreach (var d in WeaponRacks.Defs)
+            {
+                if (_registeredPrefabs.Contains(d.Prefab)) continue;
+                try
+                {
+                    if (WeaponRacks.Register(BarrelsByPrefab[d.Prefab], inMainScene))
+                        _registeredPrefabs.Add(d.Prefab);
+                }
+                catch (Exception e) { Log.LogError($"Failed to create {d.DisplayName}: {e}"); }
+            }
+        }
+
+        private void RegisterWallQuiver(bool inMainScene)
+        {
+            if (_registeredPrefabs.Contains(WallQuiver.Prefab)) return;
+            try
+            {
+                if (WallQuiver.Register(BarrelsByPrefab[WallQuiver.Prefab], inMainScene))
+                    _registeredPrefabs.Add(WallQuiver.Prefab);
+            }
+            catch (Exception e) { Log.LogError($"Failed to create {WallQuiver.DisplayName}: {e}"); }
+        }
+
+        private void RegisterEggCrate(bool inMainScene)
+        {
+            if (_registeredPrefabs.Contains(EggCrate.Prefab)) return;
+            try
+            {
+                if (EggCrate.Register(BarrelsByPrefab[EggCrate.Prefab], inMainScene))
+                    _registeredPrefabs.Add(EggCrate.Prefab);
+            }
+            catch (Exception e) { Log.LogError($"Failed to create {EggCrate.DisplayName}: {e}"); }
+        }
+
+        private void RegisterIngotPallet(bool inMainScene)
+        {
+            if (_registeredPrefabs.Contains(IngotPallet.Prefab)) return;
+            try
+            {
+                if (IngotPallet.Register(BarrelsByPrefab[IngotPallet.Prefab], inMainScene))
+                    _registeredPrefabs.Add(IngotPallet.Prefab);
+            }
+            catch (Exception e) { Log.LogError($"Failed to create {IngotPallet.DisplayName}: {e}"); }
+        }
+
         /// <summary>
         /// The plugin GUID changed to com.daeth.supplybarrels, which renames the cfg file. If the new cfg does not
         /// exist yet, copy the newest older *supplybarrels.cfg so saved settings (e.g. container sizes) carry over.
@@ -715,28 +824,33 @@ namespace SupplyBarrels
         /// ZNetScene when a world loads, so on the main menu Jotunn's GetPrefab may not see it. Fall back to a
         /// search of all loaded GameObjects for the prefab asset (not a scene instance).
         /// </summary>
-        private static GameObject FindOdinCarrotBarrel()
+        /// <summary>Jotunn's GetPrefab, falling back to a search of loaded prefab assets (see FindOdinCarrotBarrel).</summary>
+        internal static GameObject FindPrefabAnywhere(string name) => FindPrefabAnywhere(name, false);
+
+        internal static GameObject FindOdinCarrotBarrel() => FindPrefabAnywhere(OdinCarrotBarrel, true);
+
+        private static GameObject FindPrefabAnywhere(string prefabName, bool requireContainer)
         {
-            var go = PrefabManager.Instance.GetPrefab(OdinCarrotBarrel);
+            var go = PrefabManager.Instance.GetPrefab(prefabName);
             if (go != null) return go;
             try
             {
                 foreach (var candidate in Resources.FindObjectsOfTypeAll<GameObject>())
                 {
-                    if (candidate == null || candidate.name != OdinCarrotBarrel) continue;
+                    if (candidate == null || candidate.name != prefabName) continue;
                     if (candidate.scene.IsValid()) continue;
-                    if (candidate.GetComponent<Container>() == null || candidate.GetComponent<Piece>() == null) continue;
+                    if (requireContainer && (candidate.GetComponent<Container>() == null || candidate.GetComponent<Piece>() == null)) continue;
                     return candidate;
                 }
             }
             catch (Exception e)
             {
-                Log.LogWarning($"SupplyBarrels: search for {OdinCarrotBarrel} failed: {e.Message}");
+                Log.LogWarning($"SupplyBarrels: search for {prefabName} failed: {e.Message}");
             }
             return null;
         }
 
-        private static GameObject FindItemPrefab(string name)
+        internal static GameObject FindItemPrefab(string name)
         {
             if (ObjectDB.instance != null)
             {

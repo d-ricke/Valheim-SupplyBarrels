@@ -19,7 +19,13 @@ namespace SupplyBarrels
         // Tuned so the top opening shows about as much as in OdinsFoodBarrels' icons.
         private static readonly Quaternion ViewRotation = Quaternion.Euler(32f, 22f, 0f);
 
-        public static Sprite Render(GameObject barrel, string label)
+        public static Sprite Render(GameObject barrel, string label) => Render(barrel, label, false);
+
+        /// <summary>
+        /// fromBack: view the piece from its local -Z side (the room side of the Wall Weapon Rack, whose wall
+        /// backplate is at z = 0). The object is turned 180 degrees about Y, with the same slight side yaw mirrored.
+        /// </summary>
+        public static Sprite Render(GameObject barrel, string label, bool fromBack)
         {
             GameObject proxy = null;
             try
@@ -30,7 +36,7 @@ namespace SupplyBarrels
                 {
                     Width = RenderSize,
                     Height = RenderSize,
-                    Rotation = ViewRotation,
+                    Rotation = fromBack ? Quaternion.Euler(32f, 180f - 22f, 0f) : ViewRotation,
                     ParticleSimulationTime = -1f,
                 };
                 var sprite = RenderManager.Instance.Render(req);
