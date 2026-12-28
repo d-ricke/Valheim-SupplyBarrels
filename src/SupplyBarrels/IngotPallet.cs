@@ -9,14 +9,14 @@ using UnityEngine;
 namespace SupplyBarrels
 {
     /// <summary>
-    /// Ingot Pallet (sb_ingot_pallet): a low Norse timber pallet (3 bottom stringer runners along Z, 6 chamfered
-    /// rough-hewn deck planks across X with dark gaps and iron/wood pegs), ~1.00 m wide (X) x 0.80 m deep (Z) x
-    /// 0.11 m tall, grounded at y = 0. It is a real floor Container (stripped piece_chest_wood clone keeping
+    /// Ingot Pallet (sb_ingot_pallet): a low Norse timber pallet (3 bottom stringer runners along Z, 8 chamfered
+    /// rough-hewn deck planks across X with dark gaps and iron/wood pegs), 1.00 m wide (X) x 1.00 m deep (Z) x
+    /// 0.125 m tall, grounded at y = 0. It is a real floor Container (stripped piece_chest_wood clone keeping
     /// Container, Piece, WearNTear, ZNetView), so Craft From Containers pulls from it like a chest.
     /// 2x1 grid. Accepts metal ingots/bars ("auto": Tin, Copper, Bronze, Iron, Silver, BlackMetal, Flametal,
     /// FlametalNew, plus modded items with "ingot" in the name, or Material-typed "metalbar"/"_bar" items).
-    /// Shows one beveled trapezoid ingot per stored bar, up to 50 (5 layers x 2 rows x 5 bars), bottom-up, each
-    /// visible bar coloured as the metal it represents. Four inactive edge "snappoint" children. Comfort 0.
+    /// Shows one 1:1 vanilla dropped ingot per stored bar (no cap), bottom-up in criss-cross layers, each
+    /// visible bar coloured as the metal it represents. Four inactive bottom-corner "snappoint" children. Comfort 0.
     /// </summary>
     internal static class IngotPallet
     {
@@ -24,22 +24,44 @@ namespace SupplyBarrels
         public const string DisplayName = "Ingot Pallet";
         public const string AutoAllowed = "auto";
         public const string Costs = "Wood:6:True";
-        public const string Description = "A low timber pallet for metal ingots (2x1). Shows one stacked bar for each ingot stored, up to 50, coloured by metal.";
+        public const string Description = "A low 1x1 timber pallet for metal ingots (2x1). Shows one stacked bar for each ingot stored, coloured by metal.";
 
         public const string PalletName = "sb_ingot_pallet_base";
         public const string ColliderName = "sb_ingot_pallet_colliders";
         public const string BarsName = "sb_ingot_bars";
+        // 0.0.27: invisible solid top collider, enabled only while the pallet is full, so another pallet can rest on the stack.
+        public const string TopSupportName = "sb_ingot_pallet_top_support";
+        private const float TopSupportThickness = 0.04f;
+        private static readonly string[] TopSnapNames = { "snap_top_fl", "snap_top_fr", "snap_top_bl", "snap_top_br" };
 
         // Footprint (root space, metres).
-        public const float HalfW = 1.00f;     // X: 2.0 m footprint, about one 2x2 wood floor panel
-        public const float HalfD = 1.00f;     // Z
-        public const float DeckTop = 0.25f;   // top of the deck planks: traditional pallet height (~12-14% of width)
-        private const float RunnerTop = 0.17f; // top of the stringers; deck boards are 0.08 m thick
+        public const float HalfW = 0.50f;     // X: 0.0.23: 1.0 m footprint (1x1, half of a 2x2 wood floor panel)
+        public const float HalfD = 0.50f;     // Z
+        // 3-layer base pallet totaling 0.260 m exact:
+        //   - Bottom: 3 flat perpendicular boards along X (0.04 m tall, y = 0.00..0.04, width 0.14 m)
+        //   - Middle: 3 tall stringer runners along Z (0.16 m tall, y = 0.04..0.20, width 0.085 m)
+        //   - Top:    8 chamfered deck planks along X (0.06 m tall, y = 0.20..0.26)
+        // Deck top 0.26 m + 8 ingot layers (~0.74 m) = 1.00 m cube so another pallet stacks cleanly on top.
+        public const float DeckTop = 0.26f;
+        private const float BottomBoardTop = 0.04f;
+        private const float BottomBoardWidth = 0.14f;
+        private const float RunnerTop = 0.20f;
+        private const float RunnerWidth = 0.085f;
 
-        public const int BarCount = 50;
-        public const int IconBars = 25;
-        public const int Layers = 5;
-        public const int PerLayer = 10;
+        // 0.0.23: no visual cap. One 1:1 bar is drawn per stored ingot, up to whatever the container holds.
+        public const int IconBars = 16;
+        public const int Layers = 8;          // 0.0.27: 60 ingots (default 2x1) = 6 full 2x4 layers (48) + 2 hollow 6-bar layers (12)
+        public const int FullLayersBelow = 6; // layers 0-5 are full 2x4
+        public const int HollowLayers = 2;    // layers 6-7 are 6-bar hollow-centre borders
+        public const int PerHollowLayer = 6;
+        public const int FullStackCount = FullLayersBelow * PerLayer + HollowLayers * PerHollowLayer; // 60
+        public const int PerLayer = 8;        // 0.0.26: 2 x 4 per layer (2 end-to-end along the length x 4 side-by-side)
+
+        // 0.0.26: 2x4 layout. Usable deck = 1.0 m - 2 x 0.03 m margin = 0.94 m. Small gaps between neighbouring bars.
+        public const int GridAlong = 2;       // bars end-to-end along the bar length
+        public const int GridAcross = 4;      // bars side-by-side across the bar width
+        private const float DeckMargin = 0.03f;
+        private const float BarGap = 0.01f;
 
         // Ingot mesh dimensions (built with its length along X).
         private const float BarLen = 0.28f;
@@ -49,8 +71,9 @@ namespace SupplyBarrels
         private const float Pitch5 = 0.124f;  // spacing of the 5 bars across (bar width + gap)
         private const float Pitch2 = 0.296f;  // spacing of the 2 rows (bar length + gap)
 
-        public const float SnapHalfW = 1.02f;
-        public const float SnapHalfD = 1.02f;
+        // 0.0.23: snap points sit on the pallet's bottom corners (y = 0, bottom of the runners).
+        public const float SnapHalfW = 0.50f;
+        public const float SnapHalfD = 0.50f;
 
         public static BarrelDef MakeDef() => new BarrelDef
         {
@@ -117,6 +140,14 @@ namespace SupplyBarrels
         {
             piece.m_notOnFloor = false;
             piece.m_inCeilingOnly = false;
+            // 0.0.23: behave like a floor chest so it rests on, and snaps onto, floor tiles.
+            // m_groundPiece would reject placement wherever the aim ray hits a piece instead of terrain.
+            piece.m_groundPiece = false;
+            piece.m_groundOnly = false;
+            piece.m_notOnWood = false;
+            piece.m_noClipping = false;
+            piece.m_clipEverything = false;
+            piece.m_clipGround = false;
         }
 
         public static bool Register(BarrelRuntime rt, bool inMainScene)
@@ -301,9 +332,14 @@ namespace SupplyBarrels
             pallet.AddComponent<MeshFilter>().sharedMesh = palletMesh;
             pallet.AddComponent<MeshRenderer>().sharedMaterials = new[] { timber, iron };
 
+            // WearNTear.s_rayMask only checks "piece" (not "piece_nonsolid"), so base and top-support colliders
+            // MUST be on layer "piece" for stacked pallets to receive structural support.
+            int supportLayer = LayerMask.NameToLayer("piece");
+            if (supportLayer < 0) supportLayer = layer;
+
             var cols = new GameObject(ColliderName);
             cols.transform.SetParent(root, false);
-            cols.layer = layer;
+            cols.layer = supportLayer;
             try { cols.tag = tag; } catch (Exception) { }
             AddBox(cols, new Vector3(0f, DeckTop * 0.5f, 0f), new Vector3(HalfW * 2f, DeckTop, HalfD * 2f));
 
@@ -313,20 +349,12 @@ namespace SupplyBarrels
             barsRoot.layer = layer;
             var barMesh = BuildIngotMesh();
             _meshes.Add(barMesh);
-            var layout = BarLayout(1f);
-            for (int i = 0; i < layout.Count; i++)
-            {
-                var go = new GameObject("sb_ingot_" + i.ToString("00"));
-                go.layer = layer;
-                go.transform.SetParent(barsRoot.transform, false);
-                go.transform.localPosition = layout[i].Pos;
-                go.transform.localRotation = layout[i].Rot;
-                go.AddComponent<MeshFilter>().sharedMesh = barMesh;
-                go.AddComponent<MeshRenderer>().sharedMaterial = MetalMaterial(src, "steel");
-                go.SetActive(false);
-            }
+            _fallbackBarMesh = barMesh;
+            // Bar slots are created on demand by SetBars (one per stored ingot, no fixed cap).
+            EnsureBarSlots(barsRoot.transform, IconBars);
 
             AddSnapPoints(root);
+            AddTopStackSupport(root, supportLayer, tag);
 
             try
             {
@@ -335,13 +363,42 @@ namespace SupplyBarrels
                 {
                     wnt.m_materialType = WearNTear.MaterialType.Wood;
                     wnt.m_burnable = true;
+                    // piece_chest_wood defaults m_supports = false, which makes Player.UpdatePlacementGhost reject
+                    // placing another piece on top. Start false (not stackable while empty); SetStackTop enables it when full.
+                    wnt.m_supports = false;
                 }
             }
             catch (Exception e) { Plugin.Log?.LogWarning($"{DisplayName}: could not set wear type: {e.Message}"); }
 
             Plugin.Log?.LogInfo($"{DisplayName}: hid {hidden} chest renderers, disabled {disabledCols} chest colliders, removed {removedSnaps} inherited snap points; " +
-                                $"pallet {palletMesh.vertexCount} verts, ingot {barMesh.vertexCount} verts x {layout.Count}; layer {layer}({LayerMask.LayerToName(layer)}); " +
+                                $"pallet {palletMesh.vertexCount} verts, ingot {barMesh.vertexCount} verts; slots on demand; layer {layer}({LayerMask.LayerToName(layer)}); " +
                                 $"timber {(timber != null && timber.shader != null ? timber.shader.name : "none")}.");
+        }
+
+        private const string BarSlotPrefix = "sb_ingot_slot_";
+        private static Mesh _fallbackBarMesh;
+
+        /// <summary>0.0.23: make sure the bars root has at least 'needed' slot children (slots are never destroyed, only hidden).</summary>
+        private static void EnsureBarSlots(Transform bars, int needed)
+        {
+            if (bars == null || _fallbackBarMesh == null) return;
+            var have = new HashSet<int>();
+            for (int c = 0; c < bars.childCount; c++)
+            {
+                var ch = bars.GetChild(c);
+                int idx;
+                if (ch.name.StartsWith(BarSlotPrefix, StringComparison.Ordinal) && int.TryParse(ch.name.Substring(BarSlotPrefix.Length), out idx)) have.Add(idx);
+            }
+            for (int i = 0; i < needed; i++)
+            {
+                if (have.Contains(i)) continue;
+                var go = new GameObject(BarSlotPrefix + i.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                go.layer = bars.gameObject.layer;
+                go.transform.SetParent(bars, false);
+                go.AddComponent<MeshFilter>().sharedMesh = _fallbackBarMesh;
+                go.AddComponent<MeshRenderer>().sharedMaterial = MetalMaterial(_srcMaterial, "steel");
+                go.SetActive(false);
+            }
         }
 
         private static void AddBox(GameObject parent, Vector3 center, Vector3 size)
@@ -354,13 +411,22 @@ namespace SupplyBarrels
 
         private static void AddSnapPoints(Transform root)
         {
+            // Bottom corners only. Floor tiles carry snap points at their top-surface corners, so matching a
+            // pallet corner to a floor corner puts the pallet flush on top of the tile, aligned to it.
+            // Edge midpoints are deliberately omitted: a midpoint snapping to a floor corner would shift the
+            // pallet half a metre sideways and break the alignment.
             var pts = new (string name, Vector3 pos)[]
             {
-                ("snap_left", new Vector3(-SnapHalfW, 0f, 0f)),
-                ("snap_right", new Vector3(SnapHalfW, 0f, 0f)),
-                ("snap_front", new Vector3(0f, 0f, -SnapHalfD)),
-                ("snap_back", new Vector3(0f, 0f, SnapHalfD)),
+                ("snap_corner_fl", new Vector3(-SnapHalfW, 0f, -SnapHalfD)),
+                ("snap_corner_fr", new Vector3(SnapHalfW, 0f, -SnapHalfD)),
+                ("snap_corner_bl", new Vector3(-SnapHalfW, 0f, SnapHalfD)),
+                ("snap_corner_br", new Vector3(SnapHalfW, 0f, SnapHalfD)),
             };
+            foreach (var oldName in new[] { "snap_left", "snap_right", "snap_front", "snap_back" })
+            {
+                var oldEdge = root.Find(oldName);
+                if (oldEdge != null) UnityEngine.Object.DestroyImmediate(oldEdge.gameObject);
+            }
             foreach (var p in pts)
             {
                 var old = root.Find(p.name);
@@ -372,6 +438,79 @@ namespace SupplyBarrels
                 try { go.tag = "snappoint"; }
                 catch (Exception e) { Plugin.Log?.LogWarning($"{DisplayName}: could not tag {p.name} as snappoint: {e.Message}"); }
                 go.SetActive(false);
+            }
+        }
+
+        /// <summary>
+        /// 0.0.27: invisible solid top collider plus 4 top-corner snap points, used to stack another pallet on a full one.
+        /// Built disabled / untagged; IngotPalletDisplay enables them only while the pallet is full.
+        /// </summary>
+        private static void AddTopStackSupport(Transform root, int layer, string tag)
+        {
+            var old = root.Find(TopSupportName);
+            if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
+            var go = new GameObject(TopSupportName);
+            go.transform.SetParent(root, false);
+            go.layer = layer;
+            try { go.tag = tag; } catch (Exception) { }
+            float top = DeckTop + Layers * 0.0925f;   // placeholder; moved to the real stack top at runtime
+            var bc = go.AddComponent<BoxCollider>();
+            bc.size = new Vector3(HalfW * 2f, TopSupportThickness, HalfD * 2f);
+            bc.center = new Vector3(0f, top - TopSupportThickness * 0.5f, 0f);
+            bc.isTrigger = false;
+            bc.enabled = false;
+
+            var pts = new (string name, Vector3 pos)[]
+            {
+                (TopSnapNames[0], new Vector3(-SnapHalfW, top, -SnapHalfD)),
+                (TopSnapNames[1], new Vector3(SnapHalfW, top, -SnapHalfD)),
+                (TopSnapNames[2], new Vector3(-SnapHalfW, top, SnapHalfD)),
+                (TopSnapNames[3], new Vector3(SnapHalfW, top, SnapHalfD)),
+            };
+            foreach (var p in pts)
+            {
+                var o = root.Find(p.name);
+                if (o != null) UnityEngine.Object.DestroyImmediate(o.gameObject);
+                var sp = new GameObject(p.name);
+                sp.transform.SetParent(root, false);
+                sp.transform.localPosition = p.pos;
+                sp.transform.localRotation = Quaternion.identity;
+                try { sp.tag = "Untagged"; } catch (Exception) { }
+                sp.SetActive(false);
+            }
+        }
+
+        /// <summary>
+        /// 0.0.27: when 'full', enable the invisible top collider with its top face at the top of the full stack and
+        /// tag the 4 top-corner snap points "snappoint" at that height. Otherwise disable the collider and untag them.
+        /// </summary>
+        internal static void SetStackTop(Transform root, bool full, int capacity, float scale)
+        {
+            if (root == null) return;
+            var wnt = root.GetComponent<WearNTear>();
+            if (wnt != null && wnt.m_supports != full) wnt.m_supports = full;
+            var sup = root.Find(TopSupportName);
+            float top = StackTop(Mathf.Max(1, capacity), scale);
+            if (sup != null)
+            {
+                int pieceLayer = LayerMask.NameToLayer("piece");
+                if (pieceLayer >= 0 && sup.gameObject.layer != pieceLayer) sup.gameObject.layer = pieceLayer;
+                var bc = sup.GetComponent<BoxCollider>();
+                if (bc != null)
+                {
+                    bc.center = new Vector3(0f, top - TopSupportThickness * 0.5f, 0f);
+                    if (bc.enabled != full) bc.enabled = full;
+                }
+            }
+            foreach (var name in TopSnapNames)
+            {
+                var sp = root.Find(name);
+                if (sp == null) continue;
+                var lp = sp.localPosition;
+                if (!Mathf.Approximately(lp.y, top)) sp.localPosition = new Vector3(lp.x, top, lp.z);
+                string want = full ? "snappoint" : "Untagged";
+                try { if (!sp.CompareTag(want)) sp.tag = want; }
+                catch (Exception e) { Plugin.Log?.LogWarning($"{DisplayName}: could not tag {name}: {e.Message}"); }
             }
         }
 
@@ -391,27 +530,58 @@ namespace SupplyBarrels
         }
 
         /// <summary>
-        /// 0.0.22: up to 50 positions for 1:1 vanilla ingots, bottom-up, criss-cross layers. Each layer is a grid of
-        /// rows x columns sized from the measured ingot so the bars fit inside the 2 x 2 m deck with a small margin.
-        /// Even layers: bars run along Z; odd layers: bars run along X.
+        /// 0.0.26: uniform fit scale so a 2 x 4 layer (2 bars end-to-end along the length x 4 bars side-by-side
+        /// across the width) fits inside the usable deck (0.94 m) as a roughly square block. Sized from the largest
+        /// measured vanilla ingot, so every metal fits. Never scales up (clamped to &lt;= 1).
+        /// along  = (usable - (GridAlong - 1) * gap) / (GridAlong * len)
+        /// across = (usable - (GridAcross - 1) * gap) / (GridAcross * wid)
+        /// fitScale = min(1, along, across)
         /// </summary>
-        internal static List<BarPlacement> BarLayout(float scale)
+        internal static float FitScale()
+        {
+            EnsureIngotVisuals();
+            float usable = HalfW * 2f - 2f * DeckMargin;
+            float len = Mathf.Max(0.01f, _ingotMaxLen);
+            float wid = Mathf.Max(0.01f, _ingotMaxWid);
+            float along = (usable - (GridAlong - 1) * BarGap) / (GridAlong * len);
+            float across = (usable - (GridAcross - 1) * BarGap) / (GridAcross * wid);
+            return Mathf.Clamp(Mathf.Min(along, across), 0.05f, 1f);
+        }
+
+        /// <summary>
+        /// 0.0.27: one position per stored ingot (no cap), bottom-up.
+        /// Layers 0-5: alternating criss-cross 2 x 4 layers (8 bars each), exactly as 0.0.26.
+        /// Layers 6-7: 6 bars each, a hollow square border around a 2-ingot empty square in the centre.
+        ///   Layer 6: 2 bars along X on the front edge, 2 along X on the back edge, 1 along Z on the left middle,
+        ///            1 along Z on the right middle. Layer 7: the same border rotated 90 degrees around Y.
+        /// Layers 8+: (custom grids above 60) full 2 x 4 layers again, alternating criss-cross.
+        /// Bars are uniformly scaled by fitScale (x Visual Item Scale). Layer pitch = scaled bar height.
+        /// </summary>
+        internal static List<BarPlacement> BarLayout(float scale, int count)
         {
             EnsureIngotVisuals();
             var list = new List<BarPlacement>();
-            float len = _ingotLen * scale, wid = _ingotWid * scale, hgt = _ingotHgt * scale;
-            float gap = 0.015f * scale;
-            float usable = HalfW * 2f - 0.10f;
-            int cols = Mathf.Max(1, Mathf.FloorToInt((usable + gap) / (wid + gap)));
-            int rows = Mathf.Max(1, Mathf.FloorToInt((usable + gap) / (len + gap)));
-            float pitchC = wid + gap, pitchR = len + gap;
-            int perLayer = Mathf.Max(1, cols * rows);
+            count = Mathf.Max(0, count);
+            float fit = FitScale();
+            float k = scale * fit;
+            float len = _ingotMaxLen * k, wid = _ingotMaxWid * k, hgt = _ingotMaxHgt * k;
+            float gap = BarGap;
+            const int cols = GridAcross;   // side-by-side across the bar width
+            const int rows = GridAlong;    // end-to-end along the bar length
+            float pitchC = wid + gap;
+            float pitchR = len + gap;
+            const int perLayer = GridAlong * GridAcross;
             int i = 0;
-            for (int L = 0; list.Count < BarCount && L < 12; L++)
+            for (int L = 0; list.Count < count && L < 10000; L++)
             {
                 bool cross = (L & 1) == 1;
-                float y = DeckTop + L * hgt * 0.98f;
-                for (int n = 0; n < perLayer && list.Count < BarCount; n++, i++)
+                float y = DeckTop + L * hgt;
+                if (L >= FullLayersBelow && L < FullLayersBelow + HollowLayers)
+                {
+                    HollowLayer(list, count, L, y, len, wid, gap, ref i);
+                    continue;
+                }
+                for (int n = 0; n < perLayer && list.Count < count; n++, i++)
                 {
                     int row = n / cols;
                     int j = n % cols;
@@ -421,13 +591,81 @@ namespace SupplyBarrels
                     float yaw;
                     if (!cross) { pos = new Vector3(across, y, along); yaw = 90f; }
                     else { pos = new Vector3(along, y, across); yaw = 0f; }
-                    pos += new Vector3(0.004f * Jit(i, 1), 0f, 0.004f * Jit(i, 2));
-                    yaw += 1.5f * Jit(i, 3);
+                    pos += new Vector3(0.003f * k * Jit(i, 1), 0f, 0.003f * k * Jit(i, 2));
+                    yaw += 1.2f * Jit(i, 3);
                     list.Add(new BarPlacement { Pos = pos, Rot = Quaternion.Euler(0f, yaw, 0f) });
                 }
             }
-            _perLayer = perLayer;
             return list;
+        }
+
+        /// <summary>
+        /// 0.0.27: 6-bar hollow border. Outer half-spans match the 2 x 4 block: X half = len + gap/2 (2 bars end-to-end),
+        /// Z half = (4 * wid + 3 * gap) / 2. The two end bars along Z sit in the middle band, between the inner faces
+        /// of the front/back bars, so nothing overlaps. No jitter, so the border stays flush.
+        /// </summary>
+        private static void HollowLayer(List<BarPlacement> list, int count, int layer, float y, float len, float wid, float gap, ref int i)
+        {
+            float halfX = len + gap * 0.5f;                       // outer edge along X
+            float halfZ = (GridAcross * wid + (GridAcross - 1) * gap) * 0.5f; // outer edge along Z
+            float pair = (len + gap) * 0.5f;                      // centres of the two end-to-end bars
+            float edgeZ = halfZ - wid * 0.5f;                     // front/back bar centres
+            float sideX = halfX - wid * 0.5f;                     // left/right bar centres
+            // x, z, yaw (yaw 0 = length along X, yaw 90 = length along Z)
+            var slots = new[]
+            {
+                new Vector3(-pair, -edgeZ, 0f),
+                new Vector3(pair, -edgeZ, 0f),
+                new Vector3(-pair, edgeZ, 0f),
+                new Vector3(pair, edgeZ, 0f),
+                new Vector3(-sideX, 0f, 90f),
+                new Vector3(sideX, 0f, 90f),
+            };
+            bool rot = layer == FullLayersBelow + 1;   // layer 7: rotate the border 90 degrees around Y
+            for (int n = 0; n < slots.Length && list.Count < count; n++, i++)
+            {
+                float x = slots[n].x, z = slots[n].y, yaw = slots[n].z;
+                if (rot) { float nx = z, nz = -x; x = nx; z = nz; yaw += 90f; }
+                list.Add(new BarPlacement { Pos = new Vector3(x, y, z), Rot = Quaternion.Euler(0f, yaw, 0f) });
+            }
+        }
+
+        /// <summary>0.0.27: number of layers occupied by 'count' ingots (partial top layer counts).</summary>
+        internal static int LayersFor(int count)
+        {
+            if (count <= 0) return 0;
+            int fullBelow = FullLayersBelow * PerLayer;
+            if (count <= fullBelow) return (count + PerLayer - 1) / PerLayer;
+            if (count <= FullStackCount)
+                return FullLayersBelow + (count - fullBelow + PerHollowLayer - 1) / PerHollowLayer;
+            int extra = count - FullStackCount;
+            return FullLayersBelow + HollowLayers + (extra + PerLayer - 1) / PerLayer;
+        }
+
+        /// <summary>0.0.27: scaled ingot layer pitch (bar height x fit scale x Visual Item Scale).</summary>
+        internal static float LayerPitch(float scale)
+        {
+            EnsureIngotVisuals();
+            return _ingotMaxHgt * scale * FitScale();
+        }
+
+        /// <summary>0.0.27: y of the top of a stack of 'count' ingots.</summary>
+        internal static float StackTop(int count, float scale) => DeckTop + LayersFor(count) * LayerPitch(scale);
+
+        /// <summary>0.0.27: ingots the pallet holds when every slot is a full ingot stack.</summary>
+        internal static int Capacity(Container container, Inventory inv)
+        {
+            int w = inv != null ? inv.GetWidth() : (container != null ? container.m_width : 2);
+            int h = inv != null ? inv.GetHeight() : (container != null ? container.m_height : 1);
+            int stack = 30;
+            try
+            {
+                if (inv != null)
+                    foreach (var it in inv.GetAllItems())
+                        if (it?.m_shared != null && it.m_shared.m_maxStackSize > 0) { stack = it.m_shared.m_maxStackSize; break; }
+            }
+            catch (Exception) { }
+            return Mathf.Max(1, w * h * stack);
         }
 
         /// <summary>Metal style key for a stored item.</summary>
@@ -447,7 +685,7 @@ namespace SupplyBarrels
         }
 
         /// <summary>
-        /// One entry per stored bar (inventory order, slot order), capped at 50. visibleCount = clamp(total, 0, 50).
+        /// One entry per stored bar (inventory order, slot order). 0.0.23: no cap, so the drawn count equals the stored count.
         /// </summary>
         internal static List<string> Compute(Inventory inv, out int total)
         {
@@ -468,7 +706,7 @@ namespace SupplyBarrels
                 total += s;
                 string m = BarrelLookup.ItemPrefabName(it);
                 if (string.IsNullOrEmpty(m)) m = MetalOf(it);
-                for (int k = 0; k < s && metals.Count < BarCount; k++) metals.Add(m);
+                for (int k = 0; k < s; k++) metals.Add(m);
             }
             return metals;
         }
@@ -478,14 +716,17 @@ namespace SupplyBarrels
         {
             if (bars == null) return;
             EnsureIngotVisuals();
-            int count = metals == null ? 0 : Mathf.Min(metals.Count, BarCount);
-            var layout = BarLayout(scale);
+            int count = metals == null ? 0 : metals.Count;
+            var layout = BarLayout(scale, count);
+            float drawScale = scale * FitScale();   // 0.0.26: uniform shrink so 2 x 4 layers fit the deck as a square block
+            EnsureBarSlots(bars, count);
             for (int c = 0; c < bars.childCount; c++)
             {
                 var ch = bars.GetChild(c);
                 if (!ch.name.StartsWith("sb_ingot_", StringComparison.Ordinal)) continue;
                 int idx;
-                if (!int.TryParse(ch.name.Substring(ch.name.Length - 2), out idx)) continue;
+                if (!ch.name.StartsWith(BarSlotPrefix, StringComparison.Ordinal)) continue;
+                if (!int.TryParse(ch.name.Substring(BarSlotPrefix.Length), out idx)) continue;
                 bool on = idx < count && idx < layout.Count;
                 if (ch.gameObject.activeSelf != on) ch.gameObject.SetActive(on);
                 if (!on) continue;
@@ -494,7 +735,7 @@ namespace SupplyBarrels
                 string key = metals[idx] ?? "Iron";
                 var vis = FindIngotVisual(key);
                 bool vanilla = vis != null && vis.Template != null;
-                if (vanilla) EnsureIngotChild(ch, vis, scale);
+                if (vanilla) EnsureIngotChild(ch, vis, drawScale);
                 for (int k = 0; k < ch.childCount; k++)
                 {
                     var sub = ch.GetChild(k);
@@ -504,7 +745,7 @@ namespace SupplyBarrels
                 }
                 var mr = ch.GetComponent<MeshRenderer>();
                 if (mr != null) mr.enabled = !vanilla;
-                ch.localScale = vanilla ? Vector3.one : new Vector3(scale, scale, scale);
+                ch.localScale = vanilla ? Vector3.one : new Vector3(drawScale, drawScale, drawScale);
                 if (vanilla || mr == null) continue;
                 var mat = MetalMaterial(_srcMaterial, MetalOfName(key));
                 if (mat != null && mr.sharedMaterial != mat) mr.sharedMaterial = mat;
@@ -633,25 +874,34 @@ namespace SupplyBarrels
         private static Mesh BuildPalletMesh()
         {
             var mb = new MB();
-            float runnerH = RunnerTop + 0.002f;
-            float[] rx = { -0.84f, 0f, 0.84f };
-            foreach (float x in rx)
-                AddBeam(mb, 0, new Vector3(x, runnerH * 0.5f - 0.001f, -HalfD + 0.02f), new Vector3(x, runnerH * 0.5f - 0.001f, HalfD - 0.02f), 0.14f, runnerH, Vector3.right, 0.16f);
+            // Layer 1 (bottom): 3 flat boards along X (perpendicular to the runners), flush at front/center/back (y = 0.00..0.04).
+            float[] bz = { -HalfD + BottomBoardWidth * 0.5f, 0f, HalfD - BottomBoardWidth * 0.5f };
+            float botCy = BottomBoardTop * 0.5f;
+            foreach (float z in bz)
+                AddBeam(mb, 0, new Vector3(-HalfW, botCy, z), new Vector3(HalfW, botCy, z), BottomBoardWidth, BottomBoardTop, Vector3.forward, 0.16f);
 
+            // Layer 2 (middle): 3 tall stringer runners along Z (y = 0.04..0.20, height 0.16 m).
+            float runnerH = (RunnerTop - BottomBoardTop) + 0.002f;
+            float runnerCy = (BottomBoardTop + RunnerTop) * 0.5f;
+            float[] rx = { -0.42f, 0f, 0.42f };
+            foreach (float x in rx)
+                AddBeam(mb, 0, new Vector3(x, runnerCy, -HalfD + 0.01f), new Vector3(x, runnerCy, HalfD - 0.01f), RunnerWidth, runnerH, Vector3.right, 0.16f);
+
+            // Layer 3 (top): 8 chamfered deck planks along X (y = 0.20..0.26, height 0.06 m).
             const int planks = 8;
-            float gap = 0.014f;
+            float gap = 0.007f;
             float plankD = (HalfD * 2f - gap * (planks - 1)) / planks;
             float plankH = DeckTop - RunnerTop;
             float cy = RunnerTop + plankH * 0.5f;
             for (int k = 0; k < planks; k++)
             {
                 float z = -HalfD + plankD * 0.5f + k * (plankD + gap);
-                float wob = 0.003f * Jit(k, 9);
+                float wob = 0.0015f * Jit(k, 9);
                 AddBeam(mb, 0, new Vector3(-HalfW, cy, z + wob), new Vector3(HalfW, cy, z - wob), plankD, plankH, Vector3.forward, 0.22f);
                 foreach (float x in rx)
                 {
                     bool ironNail = (k == 0 || k == planks - 1) && Mathf.Abs(x) > 0.1f || k == 2 && Mathf.Abs(x) < 0.1f;
-                    AddPeg(mb, ironNail ? 1 : 0, x, z, DeckTop - 0.004f, DeckTop + (ironNail ? 0.003f : 0.002f), ironNail ? 0.012f : 0.010f);
+                    AddPeg(mb, ironNail ? 1 : 0, x, z, DeckTop - 0.002f, DeckTop + (ironNail ? 0.0015f : 0.001f), ironNail ? 0.006f : 0.005f);
                 }
             }
             return mb.Build("sb_ingot_pallet_base", 2);
@@ -958,7 +1208,8 @@ namespace SupplyBarrels
         private static bool _ingotsReady;
         private static float _nextIngotTry;
         private static float _ingotLen = BarLen, _ingotWid = BarWid, _ingotHgt = BarHgt;
-        private static int _perLayer = PerLayer;
+        // 0.0.25: largest measured vanilla ingot, used to size the layer fit scale (0.0.26: 2 x 4).
+        private static float _ingotMaxLen = BarLen, _ingotMaxWid = BarWid, _ingotMaxHgt = BarHgt;
         internal static bool IngotsReady => _ingotsReady;
 
         internal static bool EnsureIngotVisuals()
@@ -1003,8 +1254,11 @@ namespace SupplyBarrels
                 _ingotLen = lens[lens.Count / 2];
                 _ingotWid = wids[wids.Count / 2];
                 _ingotHgt = hgts[hgts.Count / 2];
+                _ingotMaxLen = lens[lens.Count - 1];
+                _ingotMaxWid = wids[wids.Count - 1];
+                _ingotMaxHgt = hgts[hgts.Count - 1];
                 _ingotsReady = true;
-                Plugin.Log?.LogInfo($"Ingot Pallet: 1:1 vanilla ingot visuals (length x height x width):{report}; layout size {_ingotLen:0.###} x {_ingotHgt:0.###} x {_ingotWid:0.###}; pallet {HalfW * 2f:0.##} x {HalfD * 2f:0.##} m, deck top {DeckTop:0.###} m.");
+                Plugin.Log?.LogInfo($"Ingot Pallet: 1:1 vanilla ingot visuals (length x height x width):{report}; layout size {_ingotLen:0.###} x {_ingotHgt:0.###} x {_ingotWid:0.###}; largest {_ingotMaxLen:0.###} x {_ingotMaxHgt:0.###} x {_ingotMaxWid:0.###}; 2x4 fit scale {FitScale():0.###}; pallet {HalfW * 2f:0.##} x {HalfD * 2f:0.##} m, deck top {DeckTop:0.###} m.");
                 return true;
             }
             catch (Exception e)
@@ -1104,7 +1358,7 @@ namespace SupplyBarrels
                 _bars = transform.Find(IngotPallet.BarsName);
                 _nview = GetComponent<ZNetView>();
                 _ghost = IsPreview();
-                if (_ghost) { IngotPallet.SetBars(_bars, null, 1f); return; }
+                if (_ghost) { IngotPallet.SetBars(_bars, null, 1f); IngotPallet.SetStackTop(transform, false, 60, 1f); return; }
                 Live.Add(this);
                 Hook();
                 Refresh();
@@ -1190,12 +1444,16 @@ namespace SupplyBarrels
             bool show = Plugin.ShowVisualItems == null || Plugin.ShowVisualItems.Value;
             float scale = Plugin.VisualScale != null ? Mathf.Clamp(Plugin.VisualScale.Value, 0.6f, 1.4f) : 1f;
             var metals = IngotPallet.Compute(_inventory, out int total);
-            int visible = show ? Mathf.Clamp(total, 0, IngotPallet.BarCount) : 0;
+            int visible = show ? Mathf.Max(0, total) : 0;
             if (metals.Count > visible) metals.RemoveRange(visible, metals.Count - visible);
-            string sig = visible + "|" + total + "|" + scale.ToString("0.###") + "|" + (IngotPallet.IngotsReady ? "v" : "p") + "|" + string.Join(",", metals);
+            int capacity = IngotPallet.Capacity(_container, _inventory);
+            bool full = total >= capacity;
+            string sig = visible + "|" + total + "|" + capacity + "|" + scale.ToString("0.###") + "|" + (IngotPallet.IngotsReady ? "v" : "p") + "|" + string.Join(",", metals);
             if (sig == _signature) return;
             _signature = sig;
             IngotPallet.SetBars(_bars, metals, scale);
+            // 0.0.27: stackable top only while full (independent of Show Items On Top, since it is invisible).
+            IngotPallet.SetStackTop(transform, full, capacity, scale);
         }
     }
 }

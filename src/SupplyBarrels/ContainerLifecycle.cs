@@ -5,7 +5,7 @@ namespace SupplyBarrels
 {
     /// <summary>
     /// Single Container.Awake / Container.Load dispatcher. Size is applied first, then every display
-    /// piece refreshes from the loaded inventory. Replaces the previous seven patch pairs.
+    /// piece refreshes from the loaded inventory. Replaces the previous per-piece patch pairs.
     /// </summary>
     internal static class ContainerLifecycle
     {
@@ -26,6 +26,8 @@ namespace SupplyBarrels
             catch (Exception e) { Plugin.Log?.LogError($"Ingot Pallet display refresh failed (ignored): {e}"); }
             try { container.GetComponent<EggCrateDisplay>()?.RefreshFromLoad(); }
             catch (Exception e) { Plugin.Log?.LogError($"Egg Crate display refresh failed (ignored): {e}"); }
+            try { container.GetComponent<BarrelContentsDisplay>()?.RefreshFromLoad(); }
+            catch (Exception e) { Plugin.Log?.LogError($"Barrel contents display refresh failed (ignored): {e}"); }
         }
 
         [HarmonyPatch(typeof(Container), "Awake")]

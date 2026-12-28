@@ -2,7 +2,7 @@
   "name": "SupplyBarrels",
   "version_number": "0.0.23",
   "website_url": "https://github.com/d-ricke/Valheim-SupplyBarrels",
-  "description": "Storage and display pieces for Valheim: item barrels (including a Water Barrel), hide and leather stacks, an Ingot Pallet, an Egg Crate, banquet and stone display tables, Wood Holders, weapon racks, a Wall Arrow Rack and a Potion Shelf. Optional Valharvest and OdinsFoodBarrels integration with vanilla fallbacks.",
+  "description": "Storage and display pieces for Valheim: a dynamic Supply Barrel, uniform item barrels (including a Water Barrel), hide and leather stacks, a stackable 1x1 Ingot Pallet, an Egg Crate, banquet and stone display tables, Wood Holders, slotted weapon racks, a Wall Arrow Rack and a Potion Shelf. Optional Valharvest and OdinsFoodBarrels integration with vanilla fallbacks.",
   "dependencies": [
     "denikson-BepInExPack_Valheim-5.4.2360",
     "ValheimModding-Jotunn-2.30.3"

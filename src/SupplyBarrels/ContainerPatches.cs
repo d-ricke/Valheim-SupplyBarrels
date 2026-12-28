@@ -265,6 +265,13 @@ namespace SupplyBarrels
                 if (_loadingDepth > 0 || inv == null || item == null) return true;
                 rt = BarrelLookup.ForInventory(inv);
                 if (rt == null) return true;
+                if (rt.Def.IsSupplyBarrel)
+                {
+                    Plugin.RefreshAllowed(rt);
+                    if (DynamicBarrel.SupplyAllowed(inv, item, out var why)) return true;
+                    if (notify) NotifyText(why);
+                    return false;
+                }
                 if (rt.Def.IsEggCrate)
                 {
                     if (EggCrate.Allowed(rt, item)) return true;
@@ -318,6 +325,16 @@ namespace SupplyBarrels
         /// Shows the "cannot be stored" message. Kept in its own method so a missing/changed game method
         /// (e.g. Valheim 1.0's Character.Message signature change) is caught here and never escapes into Inventory.AddItem/Load.
         /// </summary>
+        private static void NotifyText(string text)
+        {
+            try
+            {
+                if (Player.m_localPlayer == null || MessageHud.instance == null || string.IsNullOrEmpty(text)) return;
+                MessageHud.instance.ShowMessage(MessageHud.MessageType.Center, text);
+            }
+            catch (Exception e) { Plugin.Log?.LogWarning($"SupplyBarrels: could not show restriction message: {e.Message}"); }
+        }
+
         private static void Notify(ItemDrop.ItemData item, BarrelRuntime rt)
         {
             try
@@ -335,7 +352,7 @@ namespace SupplyBarrels
                     : rt.Def.IsArrowQuiver
                     ? $"{rt.Def.DisplayName} only accepts arrows and bolts"
                     : rt.Def.IsWeaponRack
-                    ? $"{rt.Def.DisplayName} only accepts weapons, shields and tools"
+                    ? $"{rt.Def.DisplayName} only accepts weapons and tools"
                     : rt.Def.Prefab == StoneRoundTable.Prefab
                     ? $"{rt.Def.DisplayName} only accepts weapons"
                     : rt.Def.IsBanquetTable

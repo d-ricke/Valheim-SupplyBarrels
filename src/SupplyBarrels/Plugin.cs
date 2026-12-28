@@ -25,6 +25,7 @@ namespace SupplyBarrels
         ArrowQuiver,
         IngotPallet,
         EggCrate,
+        SupplyBarrel,
     }
 
     internal sealed class BarrelDef
@@ -44,7 +45,8 @@ namespace SupplyBarrels
         public bool IsArrowQuiver => Kind == PieceKind.ArrowQuiver;
         public bool IsIngotPallet => Kind == PieceKind.IngotPallet;
         public bool IsEggCrate => Kind == PieceKind.EggCrate;
-        public bool HasCustomGrid => Kind != PieceKind.Barrel && Kind != PieceKind.WaterBarrel;
+        public bool IsSupplyBarrel => Kind == PieceKind.SupplyBarrel;
+        public bool HasCustomGrid => Kind != PieceKind.Barrel && Kind != PieceKind.WaterBarrel && Kind != PieceKind.SupplyBarrel;
         public bool SkipLegacySizeMigration => HasCustomGrid;
         public int DefaultColumns;
         public int DefaultRows;
@@ -151,6 +153,8 @@ namespace SupplyBarrels
             new BarrelDef { Prefab = "sb_barrel_feathers",      DisplayName = "Feathers Barrel",        Item = "Feathers",      ItemAmount = 10 },
             new BarrelDef { Prefab = "sb_barrel_bronzenails",   DisplayName = "Bronze Nails Barrel",    Item = "BronzeNails",   ItemAmount = 10 },
             new BarrelDef { Prefab = "sb_barrel_ironnails",     DisplayName = "Iron Nails Barrel",      Item = "IronNails",     ItemAmount = 10 },
+            // 0.0.23 single dynamic Supply Barrel: empty, locks to the first item type stored in it.
+            new BarrelDef { Prefab = DynamicBarrel.Prefab, DisplayName = DynamicBarrel.DisplayName, Item = "", ItemAmount = 0, Kind = PieceKind.SupplyBarrel },
             // Wall-mounted Potion Shelf built from OdinsFoodBarrels' Spice Shelf.
             new BarrelDef { Prefab = PotionShelf.Prefab, DisplayName = PotionShelf.DisplayName, Item = "", ItemAmount = 0, Kind = PieceKind.PotionShelf, DefaultCosts = PotionShelf.DefaultCraftingCosts },
             // Water Barrel: OdinsFoodBarrels' larger (Cloudberry) barrel with a Water Well style surface.
@@ -161,11 +165,11 @@ namespace SupplyBarrels
         static Plugin()
         {
             Definitions.AddRange(BronzeWoodHolder.MakeDefs());
-            // Weapon & Tool Racks: wall-mounted (6x1) and freestanding A-frame (4x2); store weapons, shields, torches and tools.
+            // Weapon & Tool Racks: wall-mounted (6x1) and freestanding A-frame (4x2); store weapons, torches and tools.
             Definitions.AddRange(WeaponRacks.MakeDefs());
             // Wall Arrow Rack: two fine-wood wall hooks cradling one horizontal bundle of arrows/bolts (1x1).
             Definitions.Add(WallQuiver.MakeDef());
-            // Ingot Pallet: low timber pallet container (2x1) showing one stacked bar per stored ingot, up to 50.
+            // Ingot Pallet: low 1x1 timber pallet container (2x1 = 60 ingots) showing one stacked 1:1 bar per stored ingot.
             Definitions.Add(IngotPallet.MakeDef());
             // Egg Crate: Valharvest Food Crate clone (4x2) showing a pyramid of eggs, 1-to-1 by default, up to 50.
             Definitions.Add(EggCrate.MakeDef());
@@ -224,6 +228,7 @@ namespace SupplyBarrels
                 new ConfigDescription("Testing only: when true, all four Banquet Tables and the Stone Round Table are free to build and need no crafting station, so they are available in the Hammer from the start. Set to false to restore each table's normal Crafting Costs and crafting station (Workbench or Stonecutter).", null,
                     new ConfigurationManagerAttributes { IsAdminOnly = true }));
             FreeBanquetBuilds.SettingChanged += (_, __) => Safe(ApplyFreeBanquetBuilds, "Free Banquet Table Builds (Testing)");
+            DynamicBarrel.BindConfig(Config);
 
             // Carry over the old global size settings (Container Width / Container Height) as the default
             // for the new per-barrel sizes, so a size already chosen by the player is kept.
@@ -268,13 +273,13 @@ namespace SupplyBarrels
                         new ConfigurationManagerAttributes { Order = --order, Category = sec, IsAdminOnly = true }));
                 // Material stacks are not containers: no Allowed Items and no [Container Sizes] entry.
                 if (!def.IsMaterialStack)
-                rt.AllowedItems = Config.Bind(sec, "Allowed Items", def.IsPotionShelf || def.IsBanquetTable || def.IsWeaponRack || def.IsArrowQuiver || def.IsIngotPallet || def.IsEggCrate ? PotionShelf.AutoAllowed : def.Item,
+                rt.AllowedItems = Config.Bind(sec, "Allowed Items", def.IsPotionShelf || def.IsBanquetTable || def.IsWeaponRack || def.IsArrowQuiver || def.IsIngotPallet || def.IsEggCrate || def.IsSupplyBarrel ? PotionShelf.AutoAllowed : def.Item,
                     new ConfigDescription(def.Prefab == StoneRoundTable.Prefab
                         ? $"{sec}: always weapons only (swords, axes, maces, knives, spears, polearms, bows, crossbows, staves). \"auto\" = any weapon; a comma-separated list of item prefab names limits it further to those weapons."
                         : def.IsBanquetTable
                         ? $"{sec}: \"auto\" = any item (food, meads, trophies, materials, anything). Or a comma-separated list of item prefab names to limit the table to those items."
                         : def.IsWeaponRack
-                        ? $"{sec}: \"auto\" = any normal weapon, shield, torch or tool (swords, axes, maces, knives, spears, polearms, bows, crossbows, staves, shields, torches, pickaxes, hammers, hoes, cultivators, scythes...). Or a comma-separated list of item prefab names to limit the rack to those items."
+                        ? $"{sec}: \"auto\" = any normal weapon, torch or tool (swords, axes, maces, knives, spears, polearms, bows, crossbows, staves, torches, pickaxes, hammers, hoes, cultivators, scythes...; no shields). Or a comma-separated list of item prefab names to limit the rack to those items."
                         : def.IsEggCrate
                         ? $"{sec}: \"auto\" = all eggs (Chicken Egg, Asksvin Egg, plus any item whose prefab or name contains *egg*, except Dragon Eggs). Or a comma-separated list of item prefab names to limit the crate to those items."
                         : def.IsIngotPallet
@@ -283,6 +288,8 @@ namespace SupplyBarrels
                         ? $"{sec}: \"auto\" = all arrows and crossbow bolts (vanilla and modded). Or a comma-separated list of item prefab names to limit the rack to those items."
                         : def.IsPotionShelf
                         ? $"{sec}: comma-separated item prefab names allowed. \"auto\" = all Mead* potions (not MeadBase* fermenter bases) plus BarleyWine; detected at load and written here so it can be edited."
+                        : def.IsSupplyBarrel
+                        ? $"{sec}: \"auto\" = any item except weapons, tools and armor (unless Allow Weapons Tools And Armor is on). The barrel locks to the first item type stored. Or a comma-separated list of item prefab names to limit it to those items."
                         : $"Comma-separated item prefab names that may be stored in the {sec}.", null,
                         new ConfigurationManagerAttributes { Order = --order, Category = sec, IsAdminOnly = true }));
 
@@ -376,6 +383,7 @@ namespace SupplyBarrels
             Safe(EggCrateDisplay.RefreshAll, what);
             Safe(BronzeWoodHolderDisplay.RefreshAll, what);
             Safe(Visuals.RefreshLiveBarrels, what);
+            Safe(BarrelContentsDisplay.RefreshAll, what);
             Safe(WaterBarrel.RefreshLive, what);
         }
 
@@ -540,6 +548,7 @@ namespace SupplyBarrels
                 }
                 Safe(ApplyFreeBanquetBuilds, "synced Free Banquet Table Builds (Testing)");
                 Safe(ContainerSize.UpdateLive, "synced Container Sizes");
+                Safe(DynamicBarrel.HideFromHammer, "synced Hide Legacy Specialized Barrels");
                 Log?.LogInfo($"SupplyBarrels: server-synced configuration applied (initial: {e?.InitialSynchronization}).");
             }
             catch (Exception ex)
@@ -568,7 +577,12 @@ namespace SupplyBarrels
         {
             var prefab = PrefabManager.Instance.GetPrefab(rt.Def.Prefab);
             var piece = prefab != null ? prefab.GetComponent<Piece>() : null;
-            if (piece != null) piece.m_enabled = rt.Enabled.Value;
+            if (piece != null)
+            {
+                bool hideLegacy = DynamicBarrel.IsLegacySpecialized(rt.Def)
+                    && (DynamicBarrel.HideLegacyBarrels == null || DynamicBarrel.HideLegacyBarrels.Value);
+                piece.m_enabled = hideLegacy ? false : rt.Enabled.Value;
+            }
         }
 
 
@@ -768,6 +782,9 @@ namespace SupplyBarrels
             try { MaterialStacks.RegisterAll(_registeredStacks, inMainScene); }
             catch (Exception e) { Log.LogError($"SupplyBarrels failed to register material stacks: {e}"); }
             BanquetTables.RegisterAll(_registeredPrefabs, inMainScene);
+            DynamicBarrel.RegisterSupplyBarrel(_registeredPrefabs, inMainScene);
+            DynamicBarrel.OverrideOdin(inMainScene);
+            DynamicBarrel.HideFromHammer();
             if (_registeredPrefabs.Count >= Definitions.Count) return;
             RegisterPotionShelf(inMainScene);
             RegisterWaterBarrel(inMainScene);
@@ -831,6 +848,7 @@ namespace SupplyBarrels
             {
                 Log.LogInfo($"SupplyBarrels registered {made} barrels (total {_registeredPrefabs.Count}/{Definitions.Count}, base: {baseName}, main={inMainScene}).");
             }
+            DynamicBarrel.HideFromHammer();
         }
 
         private void RegisterPotionShelf(bool inMainScene)
@@ -1016,6 +1034,9 @@ namespace SupplyBarrels
             }
 
             bool openTop = baseName == OdinCarrotBarrel;
+            // 0.0.23: every specialized storage barrel uses the same uniform 1x1 circular barrel.
+            try { UniformBarrel.Apply(clone); openTop = true; }
+            catch (Exception e) { Log.LogWarning("Could not apply the uniform barrel to " + def.DisplayName + ": " + e.Message); }
             if (openTop)
             {
                 try
@@ -1026,7 +1047,7 @@ namespace SupplyBarrels
                 catch (Exception e) { Log.LogWarning($"Could not remove carrots from {def.DisplayName}: {e.Message}"); }
             }
 
-            if (ShowVisualItems.Value)
+            if (ShowVisualItems.Value && !DynamicBarrel.IsLegacySpecialized(def))
             {
                 try
                 {
@@ -1067,6 +1088,7 @@ namespace SupplyBarrels
                 Log.LogError($"Jotunn refused to add piece {def.Prefab}.");
                 return false;
             }
+            DynamicBarrel.PrepareLegacy(rt, clone);
             rt.PrefabObject = clone;
             Safe(() => ApplyPieceSettings(rt), "piece settings");
 
