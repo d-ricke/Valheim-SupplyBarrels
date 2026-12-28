@@ -2,6 +2,15 @@
 
 All notable changes to SupplyBarrels are listed here. Versions follow the `0.0.x` scheme.
 
+## 0.0.24
+
+Visual polish for uniform barrel fills and stave wood. Prefab names are unchanged.
+
+- Item mounds spread toward the inner staves and heap as a multi-item dome instead of a flat ring with one centre topper.
+- Cloned item meshes, including stalks, stems and leafy tops, stay above the barrel floor and inside the staves.
+- Barley and Flax stand as fuller upright sheaves across the opening. Raspberries, mushrooms, carrots and thistle sit at a visible fill height.
+- Uniform barrel wood is slightly darker and more weathered, while charcoal stencil labels stay readable.
+
 ## 0.0.23
 
 Folds the Dec 27 local SupplyBarrels work into the 0.0.17 quality pass and 0.0.18–0.0.22 gameplay fixes. Prefab names are unchanged, so existing worlds keep placed pieces and stored items.

@@ -55,7 +55,17 @@ namespace SupplyBarrels
                 if (UniformBarrel.IsUniform(barrel) && !IsSheafItem(rt.Def.Item))
                 {
                     var fill = barrel.transform.Find(HolderName);
-                    if (fill != null) RaiseMoundAboveRim(barrel, fill.gameObject);
+                    if (fill != null)
+                    {
+                        if (!string.Equals(rt.Def.Item, "rice", StringComparison.OrdinalIgnoreCase))
+                            RaiseMoundAboveRim(barrel, fill.gameObject);
+                        ClampFillToBarrel(barrel, fill.gameObject);
+                    }
+                }
+                else if (UniformBarrel.IsUniform(barrel))
+                {
+                    var fill = barrel.transform.Find(HolderName);
+                    if (fill != null) ClampFillToBarrel(barrel, fill.gameObject);
                 }
             }
             catch (Exception e) { Plugin.Log?.LogWarning($"SupplyBarrels: could not rebuild fill on {rt.Def.DisplayName}: {e.Message}"); }
@@ -320,6 +330,8 @@ namespace SupplyBarrels
                     break;
             }
             scale *= mul;
+            // Uniform barrels pack more copies, so each piece can be a little smaller and still heap edge to edge.
+            if (UniformBarrel.IsUniform(barrel)) scale *= 0.86f;
 
             // A pile that could not be split: one copy of the pile, spread over the whole opening,
             // instead of several shrunken piles pulled into the middle.
@@ -332,27 +344,32 @@ namespace SupplyBarrels
             }
 
             // Base rotations: long items lie with their long axis along X, flat items lie with their thin axis up.
+            // Thistle and dandelion stand heads-up so the barrel shows the flower heads instead of a sideways stalk bundle.
             Quaternion align = Quaternion.identity;
-            if (shape == Shape.Long && lng != 0) align = Quaternion.FromToRotation(Axis(lng), Vector3.right);
-            if (shape == Shape.Flat && thin != 1) align = Quaternion.FromToRotation(Axis(thin), Vector3.up);
+            bool uprightPlant = UniformBarrel.IsUniform(barrel) && IsUprightPlant(itemName);
+            if (uprightPlant && lng != 1) align = Quaternion.FromToRotation(Axis(lng), Vector3.up);
+            else
+            {
+                if (shape == Shape.Long && lng != 0) align = Quaternion.FromToRotation(Axis(lng), Vector3.right);
+                if (shape == Shape.Flat && thin != 1) align = Quaternion.FromToRotation(Axis(thin), Vector3.up);
+            }
 
             var placed = new List<GameObject>();
             var bounds = new List<Bounds>();
             var layers = new List<int>();
             var placedLifts = new List<float>();
-            // 0.0.23: on the uniform 1x1 barrel (0.41 m inner radius) spread the fill across most of the opening
-            // (outer ring near the rim, middle ring, small raised crown) instead of bunching it in the centre.
+            // 0.0.24: on the uniform 1x1 barrel spread the fill toward the inner staves as a heaped dome.
             bool spread = UniformBarrel.IsUniform(barrel);
             float[] ringLift = null;
             if (spread)
             {
-                layout = BuildSpreadLayout(holder, itemPrefab, parts, fromParts, scale, align, shape, invRoot, rimRadius, wholePile, out ringLift);
                 if (wholePile)
                 {
                     // Several smaller copies of an unsplittable pile, poured across the opening, instead of one centred pile.
                     float horiz = Mathf.Max(size.x, size.z);
                     scale = 0.46f * opening / Mathf.Max(horiz, 0.0001f) * mul;
                 }
+                layout = BuildSpreadLayout(holder, itemPrefab, parts, fromParts, scale, align, shape, invRoot, rimRadius, false, out ringLift);
                 wholePile = false;
             }
 
@@ -382,31 +399,49 @@ namespace SupplyBarrels
                 }
                 vis.transform.localRotation = pose * vis.transform.localRotation;
 
+                if (uprightPlant) OrientPlantHeadUp(vis, holder.transform, invRoot);
+
                 if (!TryGetLocalBounds(vis, invRoot, out var b))
                 {
                     UnityEngine.Object.DestroyImmediate(vis);
                     continue;
                 }
 
-                // Keep the item inside the rim: if any bounds corner is outside the opening circle,
-                // shift the item toward the centre until it fits (or centre it if it is too big).
+                // Place by the mesh centre, then clamp with the actual mesh (stalks, stems, leafy tops),
+                // not the axis-aligned box corners that used to yank items back into the middle.
                 Vector3 c0 = b.center;
                 float px = center.x + slot.X * rimRadius;
                 float pz = center.z + slot.Z * rimRadius;
                 vis.transform.localPosition += new Vector3(px - c0.x, 0f, pz - c0.z);
-                if (!TryGetLocalBounds(vis, invRoot, out b))
+                if (spread)
                 {
-                    UnityEngine.Object.DestroyImmediate(vis);
-                    continue;
-                }
-                Vector3 shift = FitInsideCircle(b, center, spread ? Mathf.Min(rimRadius * 0.98f, 0.40f) : rimRadius * 0.98f);
-                if (shift != Vector3.zero)
-                {
-                    vis.transform.localPosition += shift;
+                    if (!ClampItemMesh(vis, invRoot, center, rimY, rimRadius - FillMargin, FillFloorY, false))
+                    {
+                        UnityEngine.Object.DestroyImmediate(vis);
+                        continue;
+                    }
                     if (!TryGetLocalBounds(vis, invRoot, out b))
                     {
                         UnityEngine.Object.DestroyImmediate(vis);
                         continue;
+                    }
+                }
+                else
+                {
+                    if (!TryGetLocalBounds(vis, invRoot, out b))
+                    {
+                        UnityEngine.Object.DestroyImmediate(vis);
+                        continue;
+                    }
+                    Vector3 shift = FitInsideCircle(b, center, rimRadius * 0.98f);
+                    if (shift != Vector3.zero)
+                    {
+                        vis.transform.localPosition += shift;
+                        if (!TryGetLocalBounds(vis, invRoot, out b))
+                        {
+                            UnityEngine.Object.DestroyImmediate(vis);
+                            continue;
+                        }
                     }
                 }
                 placed.Add(vis);
@@ -447,6 +482,12 @@ namespace SupplyBarrels
                 }
                 if (i < placedLifts.Count) dy += placedLifts[i];
                 placed[i].transform.localPosition += new Vector3(0f, dy, 0f);
+                if (spread)
+                {
+                    // Keep stems and stalks above the barrel floor, and keep the whole mesh inside the staves.
+                    ClampItemMesh(placed[i], invRoot, center, rimY, rimRadius - FillMargin, FillFloorY, true);
+                    if (TryGetLocalBounds(placed[i], invRoot, out var seated)) bounds[i] = seated;
+                }
             }
 
             string extra = fromParts ? $", split into {parts.Count} pieces ({splitNote})"
@@ -467,14 +508,13 @@ namespace SupplyBarrels
         }
 
         /// <summary>
-        /// 0.0.23 spread layout for the uniform barrel: 9 outer + 6 middle + 3 crown slots placed by radius, with the
-        /// outer ring pushed out near the rim based on the item's own scaled horizontal half-extent.
-        /// ringLift: small extra height for the middle ring (+0.015 m) and crown (+0.035 m) for a natural dome.
+        /// 0.0.24 dome layout for the uniform barrel. Outer copies sit close to the inner staves, a middle ring
+        /// fills the opening, and several crown copies form a heaped top. Nothing is planted on the exact centre.
+        /// Radius, angle, yaw, tilt and height are jittered deterministically so a full barrel reads as a mound.
         /// </summary>
         private static Slot[] BuildSpreadLayout(GameObject holder, GameObject itemPrefab, List<GameObject> parts, bool fromParts,
             float scale, Quaternion align, Shape shape, Matrix4x4 invRoot, float rimRadius, bool wholePile, out float[] ringLift)
         {
-            // Measure the item's horizontal half-extent once it is scaled and laid in its base pose.
             float halfExt = 0.10f;
             GameObject probe = null;
             try
@@ -482,65 +522,63 @@ namespace SupplyBarrels
                 probe = fromParts && parts.Count > 0 ? ClonePart(parts[0], holder.transform) : MakeVisual(itemPrefab, holder.transform);
                 if (probe != null)
                 {
-                    float ps = scale;
-                    if (wholePile)
-                    {
-                        // caller rescales unsplittable piles; approximate with the post-rescale factor
-                    }
-                    probe.transform.localScale = probe.transform.localScale * ps;
+                    probe.transform.localScale = probe.transform.localScale * scale;
                     probe.transform.localRotation = align * probe.transform.localRotation;
-                    if (TryGetLocalBounds(probe, invRoot, out var pb))
-                    {
-                        // half of the larger horizontal side: long items can point any way after yaw
+                    if (TryMeasureItemMesh(probe, invRoot, out var measured))
+                        halfExt = Mathf.Max(0.02f, measured.HorizRadius);
+                    else if (TryGetLocalBounds(probe, invRoot, out var pb))
                         halfExt = 0.5f * Mathf.Max(pb.size.x, pb.size.z);
-                        if (shape == Shape.Round) halfExt = 0.25f * (pb.size.x + pb.size.z);
-                    }
                 }
             }
             catch (Exception) { }
             finally { if (probe != null) UnityEngine.Object.DestroyImmediate(probe); }
             if (wholePile) halfExt *= 0.46f / 0.92f;
 
-            float rOuter = Mathf.Clamp(rimRadius - halfExt * 0.75f - 0.02f, rimRadius * 0.55f, rimRadius * 0.80f);
-            float rMid = rOuter * 0.55f;
+            float limit = rimRadius - FillMargin;
+            float rOuter = Mathf.Clamp(limit - halfExt * 0.92f, rimRadius * 0.62f, limit - 0.01f);
+            float rMid = Mathf.Clamp(rOuter * 0.58f, rimRadius * 0.28f, rOuter * 0.72f);
+            int outerN = halfExt < rimRadius * 0.16f ? 12 : 10;
+            int midN = halfExt < rimRadius * 0.16f ? 8 : 7;
 
             var slots = new List<Slot>();
             var lifts = new List<float>();
-            void Ring(int n, float r, float phaseDeg, int layer, float lift, float radialJitter, int salt)
+            void Ring(int n, float r, float phaseDeg, int layer, float lift, float radialJitter, float dome, int salt)
             {
                 for (int k = 0; k < n; k++)
                 {
-                    float ang = (phaseDeg + k * 360f / n + (Hash01(k, salt) - 0.5f) * (n > 3 ? 16f : 40f)) * Mathf.Deg2Rad;
-                    float rr = n == 1 ? 0f : r + (Hash01(k, salt + 1) - 0.5f) * 2f * radialJitter;
+                    float ang = (phaseDeg + k * 360f / n + (Hash01(k, salt) - 0.5f) * (n > 3 ? 18f : 36f)) * Mathf.Deg2Rad;
+                    float rr = r + (Hash01(k, salt + 1) - 0.5f) * 2f * radialJitter;
+                    rr = Mathf.Clamp(rr, rimRadius * 0.08f, limit - halfExt * 0.35f);
                     float yaw = Hash01(k, salt + 2) * 360f;
-                    float tilt = (Hash01(k, salt + 3) - 0.5f) * 16f;
+                    float tilt = (Hash01(k, salt + 3) - 0.5f) * 18f;
+                    float q = Mathf.Clamp01(rr / Mathf.Max(rOuter, 0.01f));
+                    float h = lift + dome * (1f - q * q) + (Hash01(k, salt + 4) - 0.5f) * 0.012f;
                     slots.Add(new Slot(rr * Mathf.Cos(ang) / rimRadius, rr * Mathf.Sin(ang) / rimRadius, layer, yaw, tilt));
-                    lifts.Add(lift);
+                    lifts.Add(h);
                 }
             }
-            Ring(9, rOuter, 0f, 0, 0f, 0.015f, 11);
-            Ring(6, rMid, 23f, 0, 0.015f, 0.015f, 37);
+            Ring(outerN, rOuter, 0f, 0, 0f, 0.018f, 0.010f, 11);
+            Ring(midN, rMid, 19f, 0, 0.012f, 0.020f, 0.028f, 37);
             if (shape == Shape.Long)
             {
-                // Long pieces (bones, sticks...) lie tangent to their ring so they follow the rim instead of
-                // pointing outward and being pushed back toward the centre by the rim check.
-                for (int k = 0; k < 15; k++)
+                for (int k = 0; k < slots.Count; k++)
                 {
                     var sl = slots[k];
                     float angDeg = Mathf.Atan2(sl.Z, sl.X) * Mathf.Rad2Deg;
-                    float tangentYaw = -(angDeg + 90f) + (Hash01(k, 91) - 0.5f) * 30f;
+                    float tangentYaw = -(angDeg + 90f) + (Hash01(k, 91) - 0.5f) * 28f;
                     slots[k] = new Slot(sl.X, sl.Z, sl.Layer, tangentYaw, sl.TiltDeg * 0.5f);
                 }
             }
-            // crown: one in the centre and two close beside it, within ~0.08 m
-            slots.Add(new Slot(0f, 0f, 1, Hash01(0, 71) * 360f, (Hash01(0, 72) - 0.5f) * 12f));
-            lifts.Add(0.035f);
-            for (int k = 0; k < 2; k++)
+            // Crown: five copies around the middle, none on (0,0), so the top is a heap rather than one cherry.
+            for (int k = 0; k < 5; k++)
             {
-                float ang = (Hash01(k, 80) * 360f + k * 150f) * Mathf.Deg2Rad;
-                float rr = 0.045f + Hash01(k, 81) * 0.03f;
-                slots.Add(new Slot(rr * Mathf.Cos(ang) / rimRadius, rr * Mathf.Sin(ang) / rimRadius, 1, Hash01(k, 82) * 360f, (Hash01(k, 83) - 0.5f) * 12f));
-                lifts.Add(0.035f);
+                float ang = (k * 72f + 14f + (Hash01(k, 80) - 0.5f) * 26f) * Mathf.Deg2Rad;
+                float rr = 0.038f + Hash01(k, 81) * 0.055f;
+                float yaw = Hash01(k, 82) * 360f;
+                float tilt = (Hash01(k, 83) - 0.5f) * 16f;
+                float h = 0.040f + Hash01(k, 84) * 0.018f;
+                slots.Add(new Slot(rr * Mathf.Cos(ang) / rimRadius, rr * Mathf.Sin(ang) / rimRadius, 1, yaw, tilt));
+                lifts.Add(h);
             }
             ringLift = lifts.ToArray();
             return slots.ToArray();
@@ -552,10 +590,9 @@ namespace SupplyBarrels
             string.Equals(key, "Barley", StringComparison.OrdinalIgnoreCase) || string.Equals(key, "Flax", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
-        /// 0.0.23: Barley and Flax stand upright as a bundled sheaf (like OdinsFoodBarrels' OH_Barley / OH_Flax, which use
-        /// 12 upright barley_item and 8 upright flax bundles), built from the vanilla Barley / Flax drop prefabs so it
-        /// works without OdinsFoodBarrels. 1 centre + 8 around it, slight outward splay, sunk into the barrel so the
-        /// tops sit about 0.10-0.14 m above the 1.00 m rim. Uses only the drop meshes, never OdinsFoodBarrels assets.
+        /// 0.0.24: Barley and Flax stand upright as packed sheaves built from the vanilla drop prefabs.
+        /// Heads face up, bundles fill the opening out toward the inner staves, and tops sit above the rim
+        /// so Barley reads as golden grain rather than a sparse centre clump of stalks.
         /// </summary>
         public static void AddSheafFill(GameObject barrel, GameObject itemPrefab, float scaleMul, string key)
         {
@@ -577,6 +614,8 @@ namespace SupplyBarrels
                 innerR = Mathf.Max(lb.extents.x, lb.extents.z) * 0.71f;
             }
             float mul = Mathf.Clamp(scaleMul, 0.2f, 3f);
+            float floorY = UniformBarrel.IsUniform(barrel) ? FillFloorY : 0.05f;
+            float limit = innerR - FillMargin;
 
             var sample = MakeVisual(itemPrefab, holder.transform);
             if (sample == null || !TryGetLocalBounds(sample, invRoot, out var sb))
@@ -590,39 +629,46 @@ namespace SupplyBarrels
             int lng = LargestAxis(sb.size);
             Quaternion upright = Quaternion.FromToRotation(Axis(lng), Vector3.up);
             sample.transform.localRotation = upright * baseRot;
-            // Put the head (wider end: grain ears / flax bolls) up.
-            bool flipped = false;
-            if (HeadIsDown(sample, holder.transform, invRoot))
+            bool flipped = ShouldFlipHeadUp(sample, holder.transform, invRoot);
+            if (flipped)
             {
                 upright = Quaternion.Euler(180f, 0f, 0f) * upright;
                 sample.transform.localRotation = upright * baseRot;
-                flipped = true;
             }
             TryGetLocalBounds(sample, invRoot, out sb);
             UnityEngine.Object.DestroyImmediate(sample);
 
             float len = Mathf.Max(sb.size.y, 0.0001f);
-            const float bottomMin = 0.10f;
-            float topMax = rimY + 0.14f;
-            float scale = Mathf.Min(1f, (topMax - bottomMin) / len) * mul;
-            // keep the bundle inside the opening
             float horiz = Mathf.Max(sb.size.x, sb.size.z);
-            if (horiz * scale > innerR * 1.1f) scale = innerR * 1.1f / horiz;
+            float targetTop = rimY + 0.13f;
+            float scale = (targetTop - floorY) / len;
+            if (len * scale < (rimY + 0.08f - floorY)) scale = (rimY + 0.08f - floorY) / len;
+            // Keep several sheaves across the opening instead of one fat centre bundle.
+            if (horiz * scale > innerR * 0.46f) scale = innerR * 0.46f / Mathf.Max(horiz, 0.0001f);
+            scale *= mul;
 
-            // slots: centre + ring of 8
+            float bundleR = 0.5f * horiz * scale;
+            float maxCentre = Mathf.Max(0.04f, limit - bundleR * 0.85f);
             var slots = new List<(float x, float z, float splay, float yaw, float top)>();
-            slots.Add((0f, 0f, 2f, 0f, rimY + 0.14f));
-            float ringR = Mathf.Min(0.17f, innerR * 0.42f);
-            for (int k = 0; k < 8; k++)
+            void SheafRing(int n, float r, float phaseDeg, int salt)
             {
-                float a = (k * 45f + (Hash01(k, 5) - 0.5f) * 10f) * Mathf.Deg2Rad;
-                float rr = ringR + (Hash01(k, 6) - 0.5f) * 0.02f;
-                float splay = 6f + Hash01(k, 7) * 8f;           // 6..14 degrees outward
-                float top = rimY + 0.10f + Hash01(k, 8) * 0.025f; // 0.10..0.125 above the rim
-                slots.Add((rr * Mathf.Cos(a), rr * Mathf.Sin(a), splay, Hash01(k, 9) * 360f, top));
+                for (int k = 0; k < n; k++)
+                {
+                    float a = (phaseDeg + k * 360f / n + (Hash01(k, salt) - 0.5f) * 12f) * Mathf.Deg2Rad;
+                    float rr = Mathf.Clamp(r + (Hash01(k, salt + 1) - 0.5f) * 0.02f, 0.03f, maxCentre);
+                    float splay = 4f + Hash01(k, salt + 2) * 8f;
+                    float top = rimY + 0.10f + Hash01(k, salt + 3) * 0.04f;
+                    slots.Add((rr * Mathf.Cos(a), rr * Mathf.Sin(a), splay, Hash01(k, salt + 4) * 360f, top));
+                }
             }
+            int outerN = Mathf.Clamp(Mathf.RoundToInt(2f * Mathf.PI * maxCentre / Mathf.Max(bundleR * 1.15f, 0.06f)), 8, 14);
+            SheafRing(outerN, maxCentre * 0.96f, 0f, 5);
+            SheafRing(Mathf.Max(6, outerN - 4), maxCentre * 0.52f, 17f, 21);
+            // Four inner sheaves, none sitting alone on the centre.
+            SheafRing(4, maxCentre * 0.20f, 33f, 41);
 
             int placed = 0; float allTop = float.MinValue, allBottom = float.MaxValue, maxR = 0f;
+            Vector3 centre = Vector3.zero;
             foreach (var sl in slots)
             {
                 var vis = MakeVisual(itemPrefab, holder.transform);
@@ -634,25 +680,16 @@ namespace SupplyBarrels
                 vis.transform.localRotation = splay * Quaternion.Euler(0f, sl.yaw, 0f) * upright * baseRot;
                 if (!TryGetLocalBounds(vis, invRoot, out var b)) { UnityEngine.Object.DestroyImmediate(vis); continue; }
                 vis.transform.localPosition += new Vector3(sl.x - b.center.x, sl.top - b.max.y, sl.z - b.center.z);
-                if (!TryGetLocalBounds(vis, invRoot, out b)) { UnityEngine.Object.DestroyImmediate(vis); continue; }
-                // keep bottoms inside the barrel
-                if (b.min.y < 0.05f) vis.transform.localPosition += new Vector3(0f, 0.05f - b.min.y, 0f);
-                // keep everything inside the staves
-                Vector3 shift = FitInsideCircle(b, new Vector3(0f, 0f, 0f), Mathf.Min(innerR - 0.02f, 0.39f));
-                if (shift != Vector3.zero) vis.transform.localPosition += shift;
-                if (TryGetLocalBounds(vis, invRoot, out b))
+                ClampItemMesh(vis, invRoot, centre, rimY, limit, floorY, true);
+                if (TryMeasureItemMesh(vis, invRoot, out var measured))
                 {
-                    allTop = Mathf.Max(allTop, b.max.y);
-                    allBottom = Mathf.Min(allBottom, b.min.y);
-                    for (int c = 0; c < 4; c++)
-                    {
-                        float x = (c & 1) == 0 ? b.min.x : b.max.x, z = (c & 2) == 0 ? b.min.z : b.max.z;
-                        maxR = Mathf.Max(maxR, Mathf.Sqrt(x * x + z * z));
-                    }
+                    allTop = Mathf.Max(allTop, measured.MaxY);
+                    allBottom = Mathf.Min(allBottom, measured.MinY);
+                    maxR = Mathf.Max(maxR, measured.MaxRadius);
                 }
                 placed++;
             }
-            Plugin.Log.LogInfo($"SupplyBarrels: {barrel.name} sheaf fill ({key}): {placed} upright bundles, scale {scale:0.###}, head flipped {flipped}, top {allTop:0.###}, bottom {allBottom:0.###}, max corner radius {maxR:0.###}.");
+            Plugin.Log.LogInfo($"SupplyBarrels: {barrel.name} sheaf fill ({key}): {placed} upright bundles, scale {scale:0.###}, head flipped {flipped}, top {allTop:0.###}, bottom {allBottom:0.###}, max mesh radius {maxR:0.###}.");
         }
 
         /// <summary>True if the upper half of the mesh is narrower than the lower half (head pointing down).</summary>
@@ -686,10 +723,8 @@ namespace SupplyBarrels
         }
 
         /// <summary>
-        /// 0.0.23: lift the fill so it reads as a rounded mound visible from the front: the outer items sit just above
-        /// the rim (tops about rim + 0.02 m) and the crown rises to about rim + 0.08..0.14 m. Outer items stay inside
-        /// the inner rim radius (already enforced when the pile is laid out). If lifting would float the mound, the
-        /// lift stops when the lowest item bottom is 0.06 m below the rim.
+        /// 0.0.24: lift the fill so raspberries, mushrooms, carrots and other piles read above the rim.
+        /// Outer items sit just above the rim and the crown heaps higher. Floor and stave clamps run afterwards.
         /// </summary>
         internal static void RaiseMoundAboveRim(GameObject barrel, GameObject fill)
         {
@@ -714,20 +749,192 @@ namespace SupplyBarrels
             foreach (var b in bs)
             {
                 float d = new Vector2(b.center.x, b.center.z).magnitude;
-                if (d > UniformBarrel.InnerRadius * 0.45f) outerTop = Mathf.Max(outerTop, b.max.y);
+                if (d > UniformBarrel.InnerRadius * 0.40f) outerTop = Mathf.Max(outerTop, b.max.y);
             }
             float dy;
-            if (outerTop > float.MinValue) dy = (rimY + 0.02f) - outerTop;
-            else dy = (rimY + 0.11f) - top;
-            if (top + dy > rimY + 0.14f) dy = rimY + 0.14f - top;
-            if (top + dy < rimY + 0.08f) dy = rimY + 0.08f - top;
-            if (bottom + dy > rimY - 0.06f) dy = Mathf.Min(dy, rimY - 0.06f - bottom);
-            // Flat items (berries, small greens) were held down by the bottom clamp and only peeked over the rim.
-            // The mound top must always sit at least ~8 cm above the rim once the barrel holds anything;
-            // anything below the rim is hidden by the staves, so a small gap under the pile is not visible.
-            if (top + dy < rimY + 0.08f) dy = rimY + 0.08f - top;
+            if (outerTop > float.MinValue) dy = (rimY + 0.035f) - outerTop;
+            else dy = (rimY + 0.12f) - top;
+            if (top + dy > rimY + 0.16f) dy = rimY + 0.16f - top;
+            if (top + dy < rimY + 0.10f) dy = rimY + 0.10f - top;
             fill.transform.localPosition += new Vector3(0f, dy, 0f);
             Plugin.Log?.LogInfo($"SupplyBarrels: {barrel.name} mound raised {dy:0.###} m: top {top + dy:0.###}, outer top {(outerTop > float.MinValue ? outerTop + dy : top + dy):0.###}, bottom {bottom + dy:0.###}.");
+        }
+
+        /// <summary>
+        /// After the mound is raised, keep every item mesh above the barrel floor and inside the inner staves.
+        /// Rice is left alone: its grain bed is already built to the inner rim.
+        /// </summary>
+        internal static void ClampFillToBarrel(GameObject barrel, GameObject fill)
+        {
+            if (barrel == null || fill == null || !UniformBarrel.IsUniform(barrel)) return;
+            if (fill.transform.Find("sb_rice_bed") != null) return;
+            var invRoot = barrel.transform.worldToLocalMatrix;
+            float rimY = UniformBarrel.Height;
+            float limit = UniformBarrel.InnerRadius - FillMargin;
+            Vector3 centre = Vector3.zero;
+            int clamped = 0;
+            foreach (Transform child in fill.transform)
+            {
+                if (child == null || child.name != "sb_item_visual") continue;
+                if (ClampItemMesh(child.gameObject, invRoot, centre, rimY, limit, FillFloorY, true)) clamped++;
+            }
+            // The mound holder itself may have been lifted; if any stem still reaches through the floor, lift the holder.
+            float minY = float.MaxValue;
+            foreach (Transform child in fill.transform)
+            {
+                if (child == null || child.name != "sb_item_visual") continue;
+                if (TryMeasureItemMesh(child.gameObject, invRoot, out var m)) minY = Mathf.Min(minY, m.MinY);
+            }
+            if (minY < FillFloorY && minY < float.MaxValue)
+                fill.transform.localPosition += new Vector3(0f, FillFloorY - minY, 0f);
+            Plugin.Log?.LogInfo($"SupplyBarrels: {barrel.name} fill clamped ({clamped} item meshes) to floor {FillFloorY:0.###} and inner radius {limit:0.###}.");
+        }
+
+        private const float FillMargin = 0.016f;
+        private static float FillFloorY => UniformBarrel.InnerFloorY + 0.008f;
+
+        private struct ItemMeshMeasure
+        {
+            public Bounds Bounds;
+            public float MinY, MaxY, MaxRadius, HorizRadius;
+            public Vector3 WorstPoint;
+        }
+
+        private static bool IsUprightPlant(string itemName) =>
+            string.Equals(itemName, "Thistle", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(itemName, "Dandelion", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Stand a plant so the wider head / flower sits above the stem.</summary>
+        private static void OrientPlantHeadUp(GameObject vis, Transform holder, Matrix4x4 invRoot)
+        {
+            if (vis == null || !ShouldFlipHeadUp(vis, holder, invRoot)) return;
+            vis.transform.localRotation = Quaternion.Euler(180f, 0f, 0f) * vis.transform.localRotation;
+        }
+
+        private static bool ShouldFlipHeadUp(GameObject vis, Transform holder, Matrix4x4 invRoot)
+        {
+            if (HeadIsDown(vis, holder, invRoot)) return true;
+            if (!TryGetLocalBounds(vis, invRoot, out var b) || b.size.y < 0.0001f) return false;
+            Vector3 pivot = invRoot.MultiplyPoint3x4(vis.transform.position);
+            // A pivot in the upper part of the mesh means the stem base is pointing up.
+            return pivot.y > b.center.y + 0.18f * b.size.y;
+        }
+
+        /// <summary>
+        /// Measure a cloned item from its actual mesh points in barrel-local space.
+        /// Readable meshes use vertices so stalks, stems and leafy tops are included; otherwise mesh-bounds corners.
+        /// </summary>
+        private static bool TryMeasureItemMesh(GameObject go, Matrix4x4 worldToLocal, out ItemMeshMeasure measure)
+        {
+            measure = new ItemMeshMeasure();
+            if (go == null) return false;
+            bool any = false;
+            var bounds = new Bounds();
+            float maxR = 0f;
+            float minY = float.MaxValue, maxY = float.MinValue;
+            Vector3 worst = Vector3.zero;
+            var lower = LowerLodRenderers(go);
+
+            void Consider(Vector3 local)
+            {
+                if (!any) { bounds = new Bounds(local, Vector3.zero); any = true; }
+                else bounds.Encapsulate(local);
+                minY = Mathf.Min(minY, local.y);
+                maxY = Mathf.Max(maxY, local.y);
+                float r = new Vector2(local.x, local.z).magnitude;
+                if (r >= maxR) { maxR = r; worst = local; }
+            }
+
+            void ConsiderMesh(Mesh mesh, Transform t, Renderer rend)
+            {
+                if (mesh == null || t == null) return;
+                if (rend != null && lower.Contains(rend)) return;
+                if (!ActiveUnder(t, go.transform)) return;
+                Matrix4x4 m = worldToLocal * t.localToWorldMatrix;
+                if (mesh.isReadable)
+                {
+                    var verts = mesh.vertices;
+                    if (verts != null && verts.Length > 0)
+                    {
+                        for (int i = 0; i < verts.Length; i++) Consider(m.MultiplyPoint3x4(verts[i]));
+                        return;
+                    }
+                }
+                Bounds lb = mesh.bounds;
+                Vector3 c = lb.center, e = lb.extents;
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = new Vector3(
+                        c.x + ((i & 1) == 0 ? -e.x : e.x),
+                        c.y + ((i & 2) == 0 ? -e.y : e.y),
+                        c.z + ((i & 4) == 0 ? -e.z : e.z));
+                    Consider(m.MultiplyPoint3x4(corner));
+                }
+            }
+
+            foreach (var mf in go.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.sharedMesh == null) continue;
+                ConsiderMesh(mf.sharedMesh, mf.transform, mf.GetComponent<MeshRenderer>());
+            }
+            foreach (var smr in go.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (smr == null || smr.sharedMesh == null) continue;
+                ConsiderMesh(smr.sharedMesh, smr.transform, smr);
+            }
+            if (!any) return false;
+            measure.Bounds = bounds;
+            measure.MinY = minY;
+            measure.MaxY = maxY;
+            measure.MaxRadius = maxR;
+            measure.WorstPoint = worst;
+            measure.HorizRadius = Mathf.Max(0.01f, Mathf.Max(bounds.extents.x, bounds.extents.z));
+            return true;
+        }
+
+        /// <summary>
+        /// Scale, nudge or lift one cloned item so its mesh stays inside the inner staves and, when seated,
+        /// above the barrel floor. Returns false if the mesh cannot be measured.
+        /// </summary>
+        private static bool ClampItemMesh(GameObject vis, Matrix4x4 invRoot, Vector3 center, float rimY, float limit, float floorY, bool seatFloor)
+        {
+            if (vis == null) return false;
+            for (int pass = 0; pass < 6; pass++)
+            {
+                if (!TryMeasureItemMesh(vis, invRoot, out var m)) return false;
+                if (seatFloor)
+                {
+                    float height = m.MaxY - m.MinY;
+                    float maxH = (rimY + 0.18f) - floorY;
+                    if (height > maxH && height > 0.001f)
+                    {
+                        vis.transform.localScale *= maxH / height;
+                        continue;
+                    }
+                    if (m.MinY < floorY)
+                    {
+                        vis.transform.localPosition += new Vector3(0f, floorY - m.MinY, 0f);
+                        continue;
+                    }
+                }
+                if (m.HorizRadius > limit * 0.98f)
+                {
+                    vis.transform.localScale *= (limit * 0.96f) / m.HorizRadius;
+                    continue;
+                }
+                if (m.MaxRadius > limit)
+                {
+                    Vector3 flat = new Vector3(m.WorstPoint.x - center.x, 0f, m.WorstPoint.z - center.z);
+                    float wr = flat.magnitude;
+                    if (wr > 0.0001f)
+                    {
+                        vis.transform.localPosition -= flat / wr * (wr - limit);
+                        continue;
+                    }
+                }
+                return true;
+            }
+            return TryMeasureItemMesh(vis, invRoot, out _);
         }
 
         /// <summary>XZ shift that brings all bounds corners within 'limit' of the barrel centre (0,c.z / c.x).</summary>
@@ -793,7 +1000,22 @@ namespace SupplyBarrels
             Strip(vis);
             SetLayerRecursive(vis.transform, parent.gameObject.layer);
             vis.SetActive(true);
+            EnableVisualMeshes(vis);
             return vis;
+        }
+
+        /// <summary>Item drops sometimes leave stalk, leaf or LOD0 meshes disabled on the prefab. Turn those mesh renderers on so the fill shows the whole item and bounds include stems and greens.</summary>
+        private static void EnableVisualMeshes(GameObject vis)
+        {
+            if (vis == null) return;
+            foreach (var r in vis.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                if (!(r is MeshRenderer) && !(r is SkinnedMeshRenderer)) continue;
+                if (!ActiveUnder(r.transform, vis.transform)) continue;
+                r.enabled = true;
+                r.forceRenderingOff = false;
+            }
         }
 
         private static void Strip(GameObject root)
@@ -1149,6 +1371,7 @@ namespace SupplyBarrels
             vis.name = "sb_item_visual";
             SetLayerRecursive(vis.transform, parent.gameObject.layer);
             vis.SetActive(true);
+            EnableVisualMeshes(vis);
             return vis;
         }
 
