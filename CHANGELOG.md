@@ -2,6 +2,14 @@
 
 All notable changes to SupplyBarrels are listed here. Versions follow the `0.0.x` scheme.
 
+## 0.0.25
+
+Visual follow-up for uniform barrel fills and stencil labels. Prefab names are unchanged.
+
+- Ooze, Guck, Stone and similar lump fills use a continuous multi-ring parabolic dome that reaches the inner staves, with a rounded crown and no stepped centre heap.
+- Raspberries are scaled to berry proportions and packed densely. Blueberries and Cloudberries use matching berry sizes so the three stay consistent.
+- Stencil icon and item title appear on all four cardinal sides of dynamic, uniform and static barrels, and clear on every side when the barrel is emptied or the contents change.
+
 ## 0.0.24
 
 Visual polish for uniform barrel fills and stave wood. Prefab names are unchanged.

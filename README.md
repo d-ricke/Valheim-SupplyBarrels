@@ -1,6 +1,6 @@
 # SupplyBarrels
 
-Storage and display pieces for Valheim, built with BepInEx and Jotunn. Version **0.0.24**.
+Storage and display pieces for Valheim, built with BepInEx and Jotunn. Version **0.0.25**.
 
 Pieces appear in the Hammer under four tabs:
 
@@ -31,13 +31,13 @@ Ooze and Guck barrels are omitted because OdinsFoodBarrels already provides them
 |---|---|---|---|
 | Supply Barrel | `sb_barrel_supply` | 15 Bronze Nails + 6 Fine Wood | Workbench |
 
-The Supply Barrel starts empty and locks to the first item type stored in it. It shows a mound of that item above the rim and a charcoal stencil icon and name on the front and back. By default it refuses weapons, tools and armor (`Allow Weapons Tools And Armor` turns that off). Default grid is 6x2 (12 slots). Empty the barrel to store a different item.
+The Supply Barrel starts empty and locks to the first item type stored in it. It shows a mound of that item above the rim and a charcoal stencil icon and name on all four sides. By default it refuses weapons, tools and armor (`Allow Weapons Tools And Armor` turns that off). Default grid is 6x2 (12 slots). Empty the barrel to store a different item.
 
 The 23 older specialized `sb_barrel_*` barrels stay registered so placed pieces and stored items keep working. They use the same uniform 1x1 barrel, mound and stencil, and are hidden from the Hammer by default (`Hide Legacy Specialized Barrels`). When OdinsFoodBarrels is installed, `Override OdinsFoodBarrels Barrels` gives its food barrels the same look and hides them from the Hammer.
 
 ## Barrels
 
-Open-top storage barrels. Default grid is 6x2 (12 slots). Each specialized barrel accepts only its own item unless **Allowed Items** is changed. Every barrel costs 15 Bronze Nails + 6 Fine Wood at a Workbench and refunds in full. Each uses the uniform 1x1 barrel with weathered oak staves and shows its stored item as a heaped mound that fills the opening, with Barley and Flax as upright sheaves when those items are stored in a Supply Barrel.
+Open-top storage barrels. Default grid is 6x2 (12 slots). Each specialized barrel accepts only its own item unless **Allowed Items** is changed. Every barrel costs 15 Bronze Nails + 6 Fine Wood at a Workbench and refunds in full. Each uses the uniform 1x1 barrel with weathered oak staves, shows its stored item as a heaped mound that fills the opening, and carries the stencil icon and name on all four sides. Barley and Flax stand as upright sheaves when those items are stored in a Supply Barrel.
 
 | Barrel | Prefab | Item | Default build cost |
 |---|---|---|---|

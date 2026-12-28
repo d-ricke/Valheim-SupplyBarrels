@@ -12,7 +12,7 @@ namespace SupplyBarrels
 {
     /// <summary>
     /// 0.0.23 single dynamic "Supply Barrel" (sb_barrel_supply): starts empty, locks to the first item type put in,
-    /// shows a mound of that item above the rim and a dark charcoal stencil icon + name on front and back.
+    /// shows a mound of that item above the rim and a dark charcoal stencil icon + name on all four sides.
     /// Option A compatibility: the 23 legacy sb_barrel_* barrels and OdinsFoodBarrels' OH_* food barrels stay
     /// registered (placed ones keep their items), get the same uniform barrel, mound and stencil, and are hidden
     /// from the Hammer so only the single Supply Barrel is offered.
