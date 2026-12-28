@@ -177,7 +177,8 @@ namespace SupplyBarrels
         /// <summary>
         /// Clean procedural materials in the same style as the Ingot Pallet / Weapon Racks (which look right in game):
         /// Custom/Piece shader copied from the base only for its shader, every texture slot replaced by our own
-        /// tileable texture. Wood: warm medium-light oak with vertical grain so the charcoal stencil reads clearly.
+        /// tileable texture. Wood: weathered medium oak, darkened and desaturated from fresh-cut blonde so it sits
+        /// with vanilla timber while the charcoal stencil still reads clearly.
         /// Iron: dark forged iron for the hoops.
         /// </summary>
         private static Material MakeMaterial(Material src, bool iron, string name)
@@ -206,10 +207,20 @@ namespace SupplyBarrels
                         // grain lines run along v (v = height on the staves)
                         float lines = Noise(u, v, 22, 3, 5);
                         float fine = Noise(u, v, 40, 6, 9);
+                        float weather = Noise(u, v, 7, 5, 19);
                         float streak = Mathf.Abs(Mathf.Sin((u * 22f + lines * 1.6f) * Mathf.PI));
-                        float t = 0.62f + 0.20f * lines + 0.10f * fine - 0.16f * Mathf.Pow(1f - streak, 6f);
-                        if (Hash01(x, y / 2, 31) > 0.975f) t -= 0.18f;
-                        alb[idx] = CB(196f * t + 22f, 150f * t + 16f, 98f * t + 10f);
+                        float t = 0.58f + 0.18f * lines + 0.08f * fine - 0.14f * Mathf.Pow(1f - streak, 6f);
+                        t -= 0.08f * weather;
+                        if (Hash01(x, y / 2, 31) > 0.975f) t -= 0.16f;
+                        // Aged oak: lower, greyer values than the 0.0.23 blonde stave tint.
+                        float r = 142f * t + 28f;
+                        float g = 108f * t + 24f;
+                        float b = 76f * t + 20f;
+                        float grey = (r + g + b) / 3f;
+                        r = Mathf.Lerp(r, grey, 0.16f);
+                        g = Mathf.Lerp(g, grey, 0.16f);
+                        b = Mathf.Lerp(b, grey, 0.10f);
+                        alb[idx] = CB(r, g, b);
                         hgt[idx] = t + 0.05f * grain;
                     }
                     else
@@ -224,8 +235,9 @@ namespace SupplyBarrels
             SetTex(m, "_BumpMap", MakeTex(name + "_normal", NormalFromHeight(hgt, iron ? 2.0f : 1.4f), true));
             foreach (var slot in new[] { "_MetallicGlossMap", "_SpecGlossMap", "_MetallicTex", "_EmissionMap", "_MossTex", "_DetailAlbedoMap" })
                 SetTex(m, slot, null);
-            if (m.HasProperty("_Color")) m.SetColor("_Color", Color.white);
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
+            Color tint = iron ? Color.white : new Color(0.90f, 0.86f, 0.80f, 1f);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", tint);
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", tint);
             float gloss = iron ? 0.32f : 0.12f;
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", iron ? 0.55f : 0f);
             if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", gloss);

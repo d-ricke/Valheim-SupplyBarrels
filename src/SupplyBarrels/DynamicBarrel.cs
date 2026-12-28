@@ -507,7 +507,9 @@ namespace SupplyBarrels
                 if (t == null) return;
                 _fill = t.gameObject;
                 // Upright barley/flax sheaves set their own height (tops ~0.10-0.14 m above the rim).
-                if (!sheaf) Visuals.RaiseMoundAboveRim(gameObject, _fill);
+                if (!sheaf && !string.Equals(key, "rice", StringComparison.OrdinalIgnoreCase))
+                    Visuals.RaiseMoundAboveRim(gameObject, _fill);
+                Visuals.ClampFillToBarrel(gameObject, _fill);
             }
             catch (Exception e) { Plugin.Log?.LogWarning($"Barrel fill for {key} failed: {e.Message}"); }
         }

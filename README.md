@@ -1,6 +1,6 @@
 # SupplyBarrels
 
-Storage and display pieces for Valheim, built with BepInEx and Jotunn. Version **0.0.23**.
+Storage and display pieces for Valheim, built with BepInEx and Jotunn. Version **0.0.24**.
 
 Pieces appear in the Hammer under four tabs:
 
@@ -37,7 +37,7 @@ The 23 older specialized `sb_barrel_*` barrels stay registered so placed pieces 
 
 ## Barrels
 
-Open-top storage barrels. Default grid is 6x2 (12 slots). Each specialized barrel accepts only its own item unless **Allowed Items** is changed. Every barrel costs 15 Bronze Nails + 6 Fine Wood at a Workbench and refunds in full. Each uses the uniform 1x1 barrel and shows its stored item as a mound, with Barley and Flax as upright sheaves when those items are stored in a Supply Barrel.
+Open-top storage barrels. Default grid is 6x2 (12 slots). Each specialized barrel accepts only its own item unless **Allowed Items** is changed. Every barrel costs 15 Bronze Nails + 6 Fine Wood at a Workbench and refunds in full. Each uses the uniform 1x1 barrel with weathered oak staves and shows its stored item as a heaped mound that fills the opening, with Barley and Flax as upright sheaves when those items are stored in a Supply Barrel.
 
 | Barrel | Prefab | Item | Default build cost |
 |---|---|---|---|
