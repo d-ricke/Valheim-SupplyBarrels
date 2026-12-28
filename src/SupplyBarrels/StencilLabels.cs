@@ -5,14 +5,21 @@ using UnityEngine;
 namespace SupplyBarrels
 {
     /// <summary>
-    /// 0.0.23 dynamic barrel: dark charcoal stencil-spray-paint label (item icon silhouette + localized item name)
-    /// on the front (+Z) and back (-Z) of the uniform 1x1 barrel, in the wood band between the middle and top hoops.
-    /// The icon and the name are baked into one cached Texture2D per item, drawn on a curved mesh that follows the staves.
+    /// Dark charcoal stencil-spray-paint label (item icon silhouette + localized item name)
+    /// on all four cardinal sides of the uniform 1x1 barrel (0°, 90°, 180°, 270°), in the wood band
+    /// between the middle and top hoops. The icon and the name are baked into one cached Texture2D
+    /// per item, drawn on a curved mesh that follows the staves.
     /// </summary>
     internal static class StencilLabels
     {
         public const string FrontName = "sb_stencil_front";
         public const string BackName = "sb_stencil_back";
+        public const string RightName = "sb_stencil_right";
+        public const string LeftName = "sb_stencil_left";
+
+        // Cardinal sides around the barrel's vertical axis: +Z, +X, -Z, -X.
+        private static readonly string[] DecalNames = { FrontName, RightName, BackName, LeftName };
+        private static readonly float[] DecalCentres = { Mathf.PI * 0.5f, 0f, -Mathf.PI * 0.5f, Mathf.PI };
 
         // Hoops on the uniform barrel: bottom 0.07-0.15, middle 0.455-0.545, top 0.85-0.93.
         // The label sits in the clean band between the middle hoop (top 0.545) and the top hoop (bottom 0.85).
@@ -34,15 +41,15 @@ namespace SupplyBarrels
 
         // ------------------------------------------------------------ public
 
-        /// <summary>Shows the label for this item on front and back (creates the decals if missing).</summary>
+        /// <summary>Shows the label for this item on all four cardinal sides (creates the decals if missing).</summary>
         public static void Show(GameObject barrel, string key, ItemDrop.ItemData item, GameObject itemPrefab)
         {
             if (barrel == null || string.IsNullOrEmpty(key)) return;
             var tex = GetTexture(key, item, itemPrefab);
             if (tex == null) { Hide(barrel); return; }
-            foreach (bool front in new[] { true, false })
+            for (int side = 0; side < DecalNames.Length; side++)
             {
-                var go = EnsureDecal(barrel, front);
+                var go = EnsureDecal(barrel, side);
                 if (go == null) continue;
                 var mr = go.GetComponent<MeshRenderer>();
                 if (mr != null)
@@ -67,7 +74,7 @@ namespace SupplyBarrels
         public static void Hide(GameObject barrel)
         {
             if (barrel == null) return;
-            foreach (var n in new[] { FrontName, BackName })
+            foreach (var n in DecalNames)
             {
                 var t = barrel.transform.Find(n);
                 if (t != null && t.gameObject.activeSelf) t.gameObject.SetActive(false);
@@ -78,9 +85,9 @@ namespace SupplyBarrels
 
         // ------------------------------------------------------------ decal objects
 
-        private static GameObject EnsureDecal(GameObject barrel, bool front)
+        private static GameObject EnsureDecal(GameObject barrel, int side)
         {
-            string name = front ? FrontName : BackName;
+            string name = DecalNames[side];
             var t = barrel.transform.Find(name);
             if (t != null) return t.gameObject;
             var mat = GetMaterial();
@@ -90,7 +97,7 @@ namespace SupplyBarrels
             // Same layer as the visible barrel body (the root can sit on a different layer).
             var body = barrel.transform.Find(UniformBarrel.BodyName);
             go.layer = body != null ? body.gameObject.layer : barrel.layer;
-            go.AddComponent<MeshFilter>().sharedMesh = GetMesh(front);
+            go.AddComponent<MeshFilter>().sharedMesh = GetMesh(side);
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = new Material(mat) { name = "sb_stencil_decal" };
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -144,16 +151,16 @@ namespace SupplyBarrels
             return end + (UniformBarrel.BellyRadius - (UniformBarrel.BaseRadius + UniformBarrel.RimRadius) * 0.5f) * bulge;
         }
 
-        private static Mesh GetMesh(bool front)
+        private static Mesh GetMesh(int side)
         {
-            string key = front ? "f" : "b";
+            string key = DecalNames[side];
             if (Meshes.TryGetValue(key, out var cached) && cached != null) return cached;
             var v = new List<Vector3>();
             var n = new List<Vector3>();
             var uv = new List<Vector2>();
             var tris = new List<int>();
             float half = HalfArcDeg * Mathf.Deg2Rad;
-            float centre = front ? Mathf.PI * 0.5f : -Mathf.PI * 0.5f;
+            float centre = DecalCentres[side];
             for (int j = 0; j <= Rows; j++)
             {
                 float fy = j / (float)Rows;
@@ -162,10 +169,8 @@ namespace SupplyBarrels
                 for (int i = 0; i <= ArcSteps; i++)
                 {
                     float fx = i / (float)ArcSteps;
-                    // A camera on +Z looking toward -Z has screen right = -X (increasing angle);
-                    // a camera on -Z looking toward +Z has screen right = +X (also increasing angle).
-                    // So on both sides fx = 0 (texture left) starts at the smaller angle. The old front formula
-                    // ran the other way, which mirrored the front icon and name.
+                    // Looking inward at any cardinal face, screen right follows increasing angle around Y.
+                    // fx = 0 (texture left) starts at the smaller angle so the icon and name stay unmirrored.
                     float a = centre - half + fx * 2f * half;
                     var d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
                     v.Add(d * r + Vector3.up * y);

@@ -343,6 +343,15 @@ namespace SupplyBarrels
                 shape = Shape.Flat;
             }
 
+            // 0.0.25: berries keep realistic proportions. RoundSize (0.32 of the opening) made Raspberry,
+            // whose drop mesh is small, read as a few giant berry meshes. Blueberries and Cloudberries
+            // use the OdinsFoodBarrels berry fraction so the three stay consistent without over-shrinking.
+            float berryTarget = BerryTargetSize(itemName);
+            if (berryTarget > 0f)
+                scale = berryTarget * opening / Mathf.Max(d2, 0.0001f) * mul;
+            else if (IsLumpItem(itemName) && UniformBarrel.IsUniform(barrel) && !wholePile)
+                scale *= 0.84f;
+
             // Base rotations: long items lie with their long axis along X, flat items lie with their thin axis up.
             // Thistle and dandelion stand heads-up so the barrel shows the flower heads instead of a sideways stalk bundle.
             Quaternion align = Quaternion.identity;
@@ -359,6 +368,7 @@ namespace SupplyBarrels
             var layers = new List<int>();
             var placedLifts = new List<float>();
             // 0.0.24: on the uniform 1x1 barrel spread the fill toward the inner staves as a heaped dome.
+            // 0.0.25: Ooze, Guck, Stone and similar lumps, plus berries, use a continuous multi-ring parabolic dome.
             bool spread = UniformBarrel.IsUniform(barrel);
             float[] ringLift = null;
             if (spread)
@@ -369,7 +379,7 @@ namespace SupplyBarrels
                     float horiz = Mathf.Max(size.x, size.z);
                     scale = 0.46f * opening / Mathf.Max(horiz, 0.0001f) * mul;
                 }
-                layout = BuildSpreadLayout(holder, itemPrefab, parts, fromParts, scale, align, shape, invRoot, rimRadius, false, out ringLift);
+                layout = BuildSpreadLayout(holder, itemPrefab, parts, fromParts, scale, align, shape, invRoot, rimRadius, false, itemName, out ringLift);
                 wholePile = false;
             }
 
@@ -511,28 +521,15 @@ namespace SupplyBarrels
         /// 0.0.24 dome layout for the uniform barrel. Outer copies sit close to the inner staves, a middle ring
         /// fills the opening, and several crown copies form a heaped top. Nothing is planted on the exact centre.
         /// Radius, angle, yaw, tilt and height are jittered deterministically so a full barrel reads as a mound.
+        /// 0.0.25: lump items and berries take the multi-ring parabolic dome instead of this two-ring heap.
         /// </summary>
         private static Slot[] BuildSpreadLayout(GameObject holder, GameObject itemPrefab, List<GameObject> parts, bool fromParts,
-            float scale, Quaternion align, Shape shape, Matrix4x4 invRoot, float rimRadius, bool wholePile, out float[] ringLift)
+            float scale, Quaternion align, Shape shape, Matrix4x4 invRoot, float rimRadius, bool wholePile, string itemName, out float[] ringLift)
         {
-            float halfExt = 0.10f;
-            GameObject probe = null;
-            try
-            {
-                probe = fromParts && parts.Count > 0 ? ClonePart(parts[0], holder.transform) : MakeVisual(itemPrefab, holder.transform);
-                if (probe != null)
-                {
-                    probe.transform.localScale = probe.transform.localScale * scale;
-                    probe.transform.localRotation = align * probe.transform.localRotation;
-                    if (TryMeasureItemMesh(probe, invRoot, out var measured))
-                        halfExt = Mathf.Max(0.02f, measured.HorizRadius);
-                    else if (TryGetLocalBounds(probe, invRoot, out var pb))
-                        halfExt = 0.5f * Mathf.Max(pb.size.x, pb.size.z);
-                }
-            }
-            catch (Exception) { }
-            finally { if (probe != null) UnityEngine.Object.DestroyImmediate(probe); }
+            float halfExt = MeasureHalfExtent(holder, itemPrefab, parts, fromParts, scale, align, invRoot);
             if (wholePile) halfExt *= 0.46f / 0.92f;
+            if (!wholePile && (IsLumpItem(itemName) || IsBerryItem(itemName)))
+                return BuildParabolicDomeLayout(halfExt, shape, rimRadius, IsBerryItem(itemName), out ringLift);
 
             float limit = rimRadius - FillMargin;
             float rOuter = Mathf.Clamp(limit - halfExt * 0.92f, rimRadius * 0.62f, limit - 0.01f);
@@ -583,6 +580,143 @@ namespace SupplyBarrels
             ringLift = lifts.ToArray();
             return slots.ToArray();
         }
+
+        private static float MeasureHalfExtent(GameObject holder, GameObject itemPrefab, List<GameObject> parts, bool fromParts,
+            float scale, Quaternion align, Matrix4x4 invRoot)
+        {
+            float halfExt = 0.10f;
+            GameObject probe = null;
+            try
+            {
+                probe = fromParts && parts.Count > 0 ? ClonePart(parts[0], holder.transform) : MakeVisual(itemPrefab, holder.transform);
+                if (probe != null)
+                {
+                    probe.transform.localScale = probe.transform.localScale * scale;
+                    probe.transform.localRotation = align * probe.transform.localRotation;
+                    if (TryMeasureItemMesh(probe, invRoot, out var measured))
+                        halfExt = Mathf.Max(0.02f, measured.HorizRadius);
+                    else if (TryGetLocalBounds(probe, invRoot, out var pb))
+                        halfExt = 0.5f * Mathf.Max(pb.size.x, pb.size.z);
+                }
+            }
+            catch (Exception) { }
+            finally { if (probe != null) UnityEngine.Object.DestroyImmediate(probe); }
+            return halfExt;
+        }
+
+        /// <summary>
+        /// 0.0.25 continuous dome for lumps (Ooze, Guck, Stone, Coal, Flint, Resin, Tar) and berries.
+        /// Four or five lower rings step inward and upward on a parabolic curve out to the inner staves,
+        /// then two or three crown rings taper into a rounded top. No flat plateau, no stepped centre lump,
+        /// and no single item on the exact centre. Yaw, tilt and position stay jittered; ClampItemMesh
+        /// keeps every copy inside the stave radius and above the floor.
+        /// </summary>
+        private static Slot[] BuildParabolicDomeLayout(float halfExt, Shape shape, float rimRadius, bool dense, out float[] ringLift)
+        {
+            float limit = rimRadius - FillMargin;
+            float rOuter = Mathf.Clamp(limit - halfExt * 0.90f, rimRadius * 0.52f, limit - 0.008f);
+            int lowerRings = dense ? 5 : 4;
+            int crownRings = dense ? 3 : 3;
+            float domeH = dense ? 0.078f : 0.102f;
+            float innerLower = rOuter * (dense ? 0.20f : 0.26f);
+
+            var slots = new List<Slot>();
+            var lifts = new List<float>();
+            int salt = 11;
+
+            void PlaceRing(int n, float r, float phaseDeg, int layer, float lift, float radialJitter, int ringSalt)
+            {
+                n = Mathf.Max(3, n);
+                for (int k = 0; k < n; k++)
+                {
+                    float ang = (phaseDeg + k * 360f / n + (Hash01(k, ringSalt) - 0.5f) * (n > 6 ? 14f : 22f)) * Mathf.Deg2Rad;
+                    float rr = r + (Hash01(k, ringSalt + 1) - 0.5f) * 2f * radialJitter;
+                    rr = Mathf.Clamp(rr, rimRadius * 0.06f, limit - halfExt * 0.32f);
+                    float yaw = Hash01(k, ringSalt + 2) * 360f;
+                    float tilt = (Hash01(k, ringSalt + 3) - 0.5f) * (dense ? 14f : 16f);
+                    float q = Mathf.Clamp01(rr / Mathf.Max(rOuter, 0.01f));
+                    float parabola = (layer == 0 ? 0.40f : 1f) * domeH * (1f - q * q);
+                    float h = lift + parabola * 0.22f + (Hash01(k, ringSalt + 4) - 0.5f) * 0.008f;
+                    slots.Add(new Slot(rr * Mathf.Cos(ang) / rimRadius, rr * Mathf.Sin(ang) / rimRadius, layer, yaw, tilt));
+                    lifts.Add(h);
+                }
+            }
+
+            for (int ring = 0; ring < lowerRings; ring++)
+            {
+                float t = lowerRings == 1 ? 0f : ring / (float)(lowerRings - 1);
+                float r = Mathf.Lerp(rOuter, innerLower, t);
+                float q = Mathf.Clamp01(r / Mathf.Max(rOuter, 0.01f));
+                float lift = domeH * 0.38f * (1f - q * q);
+                int n = CountOnRing(r, halfExt, dense, ring == lowerRings - 1);
+                PlaceRing(n, r, ring * 17f + 4f, 0, lift, dense ? 0.010f : 0.014f, salt);
+                salt += 19;
+            }
+
+            for (int ring = 0; ring < crownRings; ring++)
+            {
+                float t = crownRings == 1 ? 0f : ring / (float)(crownRings - 1);
+                float r = Mathf.Lerp(rOuter * (dense ? 0.46f : 0.50f), rOuter * (dense ? 0.12f : 0.14f), t);
+                float q = Mathf.Clamp01(r / Mathf.Max(rOuter, 0.01f));
+                float lift = domeH * (0.62f + 0.38f * (1f - q * q));
+                int n = CountOnRing(r, halfExt, dense, true);
+                if (ring == crownRings - 1) n = Mathf.Clamp(n, 3, dense ? 6 : 4);
+                PlaceRing(n, r, 11f + ring * 23f, 1, lift, dense ? 0.008f : 0.012f, salt);
+                salt += 23;
+            }
+
+            if (shape == Shape.Long)
+            {
+                for (int k = 0; k < slots.Count; k++)
+                {
+                    var sl = slots[k];
+                    float angDeg = Mathf.Atan2(sl.Z, sl.X) * Mathf.Rad2Deg;
+                    float tangentYaw = -(angDeg + 90f) + (Hash01(k, 91) - 0.5f) * 28f;
+                    slots[k] = new Slot(sl.X, sl.Z, sl.Layer, tangentYaw, sl.TiltDeg * 0.5f);
+                }
+            }
+
+            ringLift = lifts.ToArray();
+            return slots.ToArray();
+        }
+
+        private static int CountOnRing(float radius, float halfExt, bool dense, bool inner)
+        {
+            float diam = Mathf.Max(halfExt * 2f, 0.028f);
+            float spacing = diam * (dense ? 0.74f : 0.90f);
+            int n = Mathf.RoundToInt(2f * Mathf.PI * Mathf.Max(radius, 0.02f) / Mathf.Max(spacing, 0.02f));
+            int minN = inner ? 3 : 5;
+            int maxN = dense ? 16 : 14;
+            return Mathf.Clamp(n, minN, maxN);
+        }
+
+        private static bool IsLumpItem(string itemName)
+        {
+            if (string.IsNullOrEmpty(itemName)) return false;
+            return itemName.Equals("Ooze", StringComparison.OrdinalIgnoreCase)
+                || itemName.Equals("Guck", StringComparison.OrdinalIgnoreCase)
+                || itemName.Equals("Stone", StringComparison.OrdinalIgnoreCase)
+                || itemName.Equals("Coal", StringComparison.OrdinalIgnoreCase)
+                || itemName.Equals("Flint", StringComparison.OrdinalIgnoreCase)
+                || itemName.Equals("Resin", StringComparison.OrdinalIgnoreCase)
+                || itemName.Equals("Tar", StringComparison.OrdinalIgnoreCase)
+                || itemName.Equals("Clay", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Target berry size as a fraction of the barrel opening diameter. 0 = not a berry.</summary>
+        private static float BerryTargetSize(string itemName)
+        {
+            if (string.IsNullOrEmpty(itemName)) return 0f;
+            if (itemName.Equals("Raspberry", StringComparison.OrdinalIgnoreCase)) return 0.090f;
+            if (itemName.Equals("Blueberries", StringComparison.OrdinalIgnoreCase)) return 0.135f;
+            if (itemName.Equals("Cloudberry", StringComparison.OrdinalIgnoreCase)) return 0.120f;
+            if (itemName.Equals("Lingonberry", StringComparison.OrdinalIgnoreCase)) return 0.115f;
+            if (itemName.Equals("Vineberry", StringComparison.OrdinalIgnoreCase)) return 0.115f;
+            if (itemName.Equals("Pukeberries", StringComparison.OrdinalIgnoreCase)) return 0.120f;
+            return 0f;
+        }
+
+        private static bool IsBerryItem(string itemName) => BerryTargetSize(itemName) > 0f;
 
         // ---------------------------------------------------------------- barley / flax sheaves
 
