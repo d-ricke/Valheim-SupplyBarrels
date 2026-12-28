@@ -4,24 +4,34 @@ All notable changes to SupplyBarrels are listed here. Versions follow the `0.0.x
 
 ## 0.0.23
 
-Reconciles the 0.0.17 quality pass with 0.0.18–0.0.22. Prefab names are unchanged, so existing worlds keep placed pieces and stored items.
+Folds the Dec 27 local SupplyBarrels work into the 0.0.17 quality pass and 0.0.18–0.0.22 gameplay fixes. Prefab names are unchanged, so existing worlds keep placed pieces and stored items.
+
+### Dynamic Supply Barrel and uniform barrels
+- New `sb_barrel_supply` Supply Barrel: starts empty, locks to the first stored item type, and shows a mound of that item plus a charcoal stencil icon and name on the front and back.
+- Every specialized `sb_barrel_*` barrel uses the same uniform 1x1 open-top wooden barrel, with a contents mound and stencil label. Placed legacy barrels stay registered and keep their items; they are hidden from the Hammer by default.
+- Optional OdinsFoodBarrels override gives `OH_*` food barrels the same uniform look, mound and stencil, and hides them from the Hammer. Placed barrels and items stay.
+- Barley and Flax stand as upright sheaves. Other fills spread across the uniform opening and rise as a mound above the rim.
+- `Show Items On Top` and `Visual Item Scale` refresh barrel contents, stencils, the Water Barrel, Wood Holders and the other display pieces immediately.
+
+### Stacks, racks and holders
+- Ingot Pallet is a 1x1 floor piece that shows one 1:1 vanilla ingot per stored bar, stacks when full, and snaps to floor-tile corners.
+- Weapon racks use slotted head-rest bars. Weapons and tools hang through the slots; shields are no longer accepted.
+- Wood Holders use a larger cradle with vertical posts, denser nested logs, and clearance so logs stay inside the posts.
 
 ### Kept from 0.0.18–0.0.22
 - Wall placement for the Wall Arrow Rack, Wall Weapon Rack and Potion Shelf chest fallback, including `m_notOnTiltingSurface = false` and destroyed inherited chest colliders.
 - Multiplayer and dedicated-server readiness: server-synced admin gameplay settings, safe saved-item column load, and skipped icon rendering when there is no graphics device.
 - Fine-wood backing plank on the Wall Arrow Rack.
-- Wood Holder logs and rack matched to vanilla wood, compact rack, tight log packing, 20%/80% supports, and quartered log orientation/nesting.
-- Ingot Pallet scaled to about one 2x2 wood floor panel, with 1:1 vanilla ingot visuals.
+- Wood Holder logs matched to vanilla wood, with supports at 20%/80% of the log length and quartered log orientation.
 
 ### Performance, config and structure from 0.0.17
 - Player inventories are cached as not-ours so pickup, craft and move no longer scan every `Container` on each call. PR #1 filter safety is unchanged: uninitialized and `sb_*` containers are still not cached as foreign, and a restriction error after a barrel is identified still fails closed.
-- Wood Holders, barrel fills and the Water Barrel honour `Show Items On Top` and `Visual Item Scale`, and refresh immediately when those settings change. Wood Holder refresh uses the 0.0.20–0.0.22 log rendering.
 - Egg Crate is excluded from the legacy global `Container Width` / `Container Height` migration so an old 6x2 barrel size cannot overwrite its 4x2 default.
 - Valharvest remains a soft BepInEx dependency.
 - Hammer tabs: **Supply Barrels**, **Supply Stacks**, **Display Tables**, **Racks & Holders**. A one-time migration moves pieces whose Custom Build Category is still `Supply Barrels` onto the new tabs.
 - Shared prefab, station, material and display helpers.
-- One `Container.Awake` / `Container.Load` dispatcher, with top-level try/catch on each patch method.
-- `BarrelDef` uses a `PieceKind` enum.
+- One `Container.Awake` / `Container.Load` dispatcher, with top-level try/catch on each patch method. The Supply Barrel and uniform-barrel contents display refresh through that dispatcher.
+- `BarrelDef` uses a `PieceKind` enum, including the Supply Barrel.
 - Fresh clones build from public NuGet reference packs. GitHub Actions builds the mod and uploads a Thunderstore / r2modman zip.
 
 ## 0.0.22

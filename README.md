@@ -4,7 +4,7 @@ Storage and display pieces for Valheim, built with BepInEx and Jotunn. Version *
 
 Pieces appear in the Hammer under four tabs:
 
-- **Supply Barrels** — item barrels and the Water Barrel
+- **Supply Barrels** — the Supply Barrel, specialized item barrels and the Water Barrel
 - **Supply Stacks** — hide, fur and leather stacks, Ingot Pallet, Egg Crate
 - **Display Tables** — Banquet Tables and the Stone Round Table
 - **Racks & Holders** — Wood Holders, Weapon Racks, Wall Arrow Rack, Potion Shelf
@@ -25,9 +25,19 @@ Optional (soft dependencies; vanilla or built-in fallbacks stay in place):
 
 Ooze and Guck barrels are omitted because OdinsFoodBarrels already provides them.
 
+## Supply Barrel
+
+| Piece | Prefab | Build cost | Station |
+|---|---|---|---|
+| Supply Barrel | `sb_barrel_supply` | 15 Bronze Nails + 6 Fine Wood | Workbench |
+
+The Supply Barrel starts empty and locks to the first item type stored in it. It shows a mound of that item above the rim and a charcoal stencil icon and name on the front and back. By default it refuses weapons, tools and armor (`Allow Weapons Tools And Armor` turns that off). Default grid is 6x2 (12 slots). Empty the barrel to store a different item.
+
+The 23 older specialized `sb_barrel_*` barrels stay registered so placed pieces and stored items keep working. They use the same uniform 1x1 barrel, mound and stencil, and are hidden from the Hammer by default (`Hide Legacy Specialized Barrels`). When OdinsFoodBarrels is installed, `Override OdinsFoodBarrels Barrels` gives its food barrels the same look and hides them from the Hammer.
+
 ## Barrels
 
-Open-top storage barrels. Default grid is 6x2 (12 slots). Each barrel accepts only its own item unless **Allowed Items** is changed. Every barrel costs 15 Bronze Nails + 6 Fine Wood at a Workbench and refunds in full.
+Open-top storage barrels. Default grid is 6x2 (12 slots). Each specialized barrel accepts only its own item unless **Allowed Items** is changed. Every barrel costs 15 Bronze Nails + 6 Fine Wood at a Workbench and refunds in full. Each uses the uniform 1x1 barrel and shows its stored item as a mound, with Barley and Flax as upright sheaves when those items are stored in a Supply Barrel.
 
 | Barrel | Prefab | Item | Default build cost |
 |---|---|---|---|
@@ -58,7 +68,7 @@ Open-top storage barrels. Default grid is 6x2 (12 slots). Each barrel accepts on
 
 The Rice Barrel shows a white rice bed instead of Valharvest's rice plant. Bone Fragments, Bronze Nails and Iron Nails barrels split pile drops into single pieces. The Water Barrel uses OdinsFoodBarrels' larger barrel when that prefab is loaded, otherwise a scaled regular barrel, and shows a water surface while it holds water buckets.
 
-`Show Items On Top` and `Visual Item Scale` apply immediately to barrel fills and the Water Barrel surface.
+`Show Items On Top` and `Visual Item Scale` apply immediately to barrel fills, Supply Barrel stencils and the Water Barrel surface.
 
 ## Potion Shelf
 
@@ -115,11 +125,11 @@ Vanilla-style 50-item stacks. They are not containers. Each costs 50 of its item
 | Ingot Pallet | `sb_ingot_pallet` | 2x1 | 6 Wood | Workbench |
 | Egg Crate | `sb_egg_crate` | 4x2 | 10 Wood | Workbench |
 
-The Ingot Pallet is about one 2x2 wood floor panel and accepts metal ingots (`auto`), showing one vanilla-scale bar per stored ingot, up to 50. The Egg Crate accepts eggs (`auto`: Chicken Egg, Asksvin Egg, and other `*egg*` items except Dragon Eggs) and shows a pyramid of up to 50 eggs. `Egg Crate 1:1 Mode` shows one egg per stored egg; turn it off to fill the pyramid by how full the crate is.
+The Ingot Pallet is a 1x1 floor piece that accepts metal ingots (`auto`) and shows one vanilla-scale bar per stored ingot, with no visual cap. A full pallet can support another pallet stacked on top. The Egg Crate accepts eggs (`auto`: Chicken Egg, Asksvin Egg, and other `*egg*` items except Dragon Eggs) and shows a pyramid of up to 50 eggs. `Egg Crate 1:1 Mode` shows one egg per stored egg; turn it off to fill the pyramid by how full the crate is.
 
 ## Wood Holders
 
-Firewood cradles that store Wood, Fine Wood, Core Wood, Ancient Bark, Yggdrasil Wood and Blackwood, and show vanilla-wood logs as they fill. The rack is compact, logs pack tightly with quartered nesting, and the supports sit at 20% and 80% of the cradle. `Show Items On Top` and `Visual Item Scale` apply immediately.
+Firewood cradles that store Wood, Fine Wood, Core Wood, Ancient Bark, Yggdrasil Wood and Blackwood, and show vanilla-wood logs as they fill. The cradle is larger than the 0.0.22 rack, posts stay clear of the nested logs, and the supports sit at 20% and 80% of the log length. `Show Items On Top` and `Visual Item Scale` apply immediately.
 
 | Holder | Prefab | Slots | Build cost | Station |
 |---|---|---|---|---|
@@ -139,7 +149,7 @@ Firewood cradles that store Wood, Fine Wood, Core Wood, Ancient Bark, Yggdrasil 
 | Standing Weapon Rack | `sb_weapon_rack_standing` | 4x2 | 8 Fine Wood + 6 Wood | Workbench |
 | Wall Arrow Rack | `sb_arrow_quiver_wall` | 1x1 | 2 Bronze Nails + 1 Fine Wood | Workbench |
 
-Weapon racks accept weapons, shields, torches and tools. The Wall Arrow Rack accepts arrows and bolts, shows a bundle of up to 20, and mounts them on a fine-wood backing plank. Wall pieces can be placed on walls.
+Weapon racks accept weapons, torches and tools. Stored items hang through slotted head-rest bars. The Wall Arrow Rack accepts arrows and bolts, shows a bundle of up to 20, and mounts them on a fine-wood backing plank. Wall pieces can be placed on walls.
 
 ## Config
 
@@ -148,6 +158,7 @@ Weapon racks accept weapons, shields, torches and tools. The Wall Arrow Rack acc
 Install the mod on the server and on every client. Gameplay settings (allowed items, container sizes, recipes, categories, enabled flags) are server-synced and admin-only on a dedicated server. Cosmetic settings (`Show Items On Top`, `Visual Item Scale`, `Egg Crate 1:1 Mode`) stay client-local. Dedicated servers skip barrel icon rendering and use the item icon.
 
 - `[General]`: `Show Items On Top` (true), `Visual Item Scale` (1), `Free Banquet Table Builds (Testing)` (false).
+- `[Supply Barrel]`: `Allow Weapons Tools And Armor` (false), `Override OdinsFoodBarrels Barrels` (true), `Hide Legacy Specialized Barrels` (true).
 - `[Egg Crate]`: `Egg Crate 1:1 Mode` (true).
 - `[Container Sizes]`: per-piece Columns and Rows. Every container size stays configurable.
 - One section per piece: `Build Table Category`, `Custom Build Category`, `Build Menu Tags`, `Tools`, `Crafting Costs`, `Enabled`, and `Allowed Items` for containers.

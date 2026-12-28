@@ -27,7 +27,7 @@ namespace SupplyBarrels
     ///    the player faces the wall while placing).
     ///  - Standing Weapon Rack (sb_weapon_rack_standing): freestanding double-sided Norse A-frame, 8 slots (4x2):
     ///    slots 0-3 on the front (+Z), slots 4-7 on the back (-Z).
-    /// Both store any normal weapon, shield, torch or tool and show each stored item's real model in its own slot
+    /// Both store any normal weapon, torch or tool and show each stored item's real model in its own slot
     /// (inventory slot i -> rack slot i; stacked duplicates spill into open slots from the last slot backwards).
     /// Built on a stripped piece_chest_wood clone so they keep Piece, WearNTear, ZNetView and Container. Comfort 0.
     /// </summary>
@@ -47,13 +47,13 @@ namespace SupplyBarrels
             {
                 Prefab = WallPrefab, DisplayName = "Wall Weapon Rack", Wall = true, Columns = 6, Rows = 1,
                 Costs = "FineWood:6:True,Wood:4:True",
-                Description = "A wall-mounted timber and forged-iron rack with 6 pegged slots for weapons, shields and tools.",
+                Description = "A wall-mounted timber and forged-iron slotted rack with 6 head-rest slots for weapons and tools.",
             },
             new WeaponRackDef
             {
                 Prefab = StandingPrefab, DisplayName = "Standing Weapon Rack", Wall = false, Columns = 4, Rows = 2,
                 Costs = "FineWood:8:True,Wood:6:True",
-                Description = "A freestanding timber and forged-iron A-frame rack with 4 slots on each side for weapons, shields and tools.",
+                Description = "A freestanding two-sided timber and forged-iron A-frame slotted rack with 4 staggered head-rest slots on each side for weapons and tools.",
             },
         };
 
@@ -83,7 +83,7 @@ namespace SupplyBarrels
         private static readonly string[] NameWords =
         {
             "pickaxe", "hammer", "hoe", "cultivator", "knife", "butcher", "scythe", "sickle", "pitchfork", "fishingrod",
-            "fishing_rod", "spear", "atgeir", "polearm", "halberd", "bow", "crossbow", "staff", "shield", "sword", "axe",
+            "fishing_rod", "spear", "atgeir", "polearm", "halberd", "bow", "crossbow", "staff", "sword", "axe",
             "mace", "club", "torch", "dagger", "sledge", "battleaxe",
         };
 
@@ -93,14 +93,15 @@ namespace SupplyBarrels
             return t.Length == 0 || t == "*" || t.Equals(AutoAllowed, StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>Any normal weapon, shield, torch or tool by item type (incl. atgeirs), plus name-matched tools/weapons.</summary>
+        /// <summary>Any normal weapon, torch or tool by item type (incl. atgeirs), plus name-matched tools/weapons. Excludes shields.</summary>
         public static bool IsWeaponOrTool(ItemDrop.ItemData item)
         {
             if (item?.m_shared == null) return false;
             var t = item.m_shared.m_itemType;
+            if (t == ItemDrop.ItemData.ItemType.Shield) return false;
             if (t == ItemDrop.ItemData.ItemType.OneHandedWeapon || t == ItemDrop.ItemData.ItemType.TwoHandedWeapon
                 || t == ItemDrop.ItemData.ItemType.TwoHandedWeaponLeft || t == ItemDrop.ItemData.ItemType.Bow
-                || t == ItemDrop.ItemData.ItemType.Shield || t == ItemDrop.ItemData.ItemType.Torch
+                || t == ItemDrop.ItemData.ItemType.Torch
                 || t == ItemDrop.ItemData.ItemType.Tool || t == ItemDrop.ItemData.ItemType.Attach_Atgeir)
                 return true;
             if (t == ItemDrop.ItemData.ItemType.Ammo || t == ItemDrop.ItemData.ItemType.AmmoNonEquipable
@@ -327,15 +328,14 @@ namespace SupplyBarrels
             if (def.Wall)
             {
                 AddBox(cols, new Vector3(0f, WallHeight * 0.5f, -0.035f), new Vector3(WallWidth, WallHeight, 0.07f));   // backplate / rails
-                AddBox(cols, new Vector3(0f, 0.19f, -0.13f), new Vector3(WallWidth - 0.1f, 0.12f, 0.22f));            // lower rail + pegs
+                AddBox(cols, new Vector3(0f, 0.66f, -0.15f), new Vector3(WallWidth, 0.10f, 0.20f));                     // upper slotted bar
             }
             else
             {
-                AddBox(cols, new Vector3(0f, 0.05f, 0f), new Vector3(StandingWidth, 0.10f, StandingDepth));           // runners
+                AddBox(cols, new Vector3(0f, 0.05f, 0f), new Vector3(StandingWidth, 0.10f, StandingDepth));             // runners
                 AddBox(cols, new Vector3(-0.75f, StandingHeight * 0.5f, 0f), new Vector3(0.10f, StandingHeight, 0.56f));
                 AddBox(cols, new Vector3(0.75f, StandingHeight * 0.5f, 0f), new Vector3(0.10f, StandingHeight, 0.56f));
-                AddBox(cols, new Vector3(0f, 0.95f, 0f), new Vector3(StandingWidth, 0.12f, 0.16f));                   // upper rail
-                AddBox(cols, new Vector3(0f, 0.30f, 0f), new Vector3(StandingWidth - 0.1f, 0.40f, 0.50f));            // troughs
+                AddBox(cols, new Vector3(0f, 0.93f, 0f), new Vector3(StandingWidth, 0.14f, 0.44f));                     // upper two-sided slotted bar
             }
 
             var oldHolder = root.Find(HolderName);
@@ -378,12 +378,17 @@ namespace SupplyBarrels
         public const float StandingWidth = 1.60f;
         public const float StandingDepth = 0.60f;
         public const float StandingHeight = 1.12f;
-        public const float StandingSlotSpacing = 0.34f;
+        // Staggered front (+Z) and back (-Z) slots: pitch 0.28 m, shifted +/- 0.07 m (0.14 m total stagger = half pitch)
+        // so opposite spears/polearms pass cleanly beside each other without clashing.
+        public const float StandingSlotSpacing = 0.28f;
+        public const float StandingSlotOffset = 0.07f;
 
-        // Wall rack: weapons rest on top of the lower rail / pegs.
-        public const float WallRestY = 0.225f;
-        // Standing rack: trough floor top.
-        public const float StandingRestY = 0.15f;
+        // Wall rack: top surface of the upper slotted wooden bar where weapon heads/crossguards rest.
+        public const float WallSlotTopY = 0.695f;
+        public const float WallSlotZ = -0.15f;
+        // Standing rack: top surface & Z center of the two-sided angled slotted bars.
+        public const float StandingSlotTopY = 0.945f;
+        public const float StandingSlotZ = 0.135f;
 
         private static readonly List<Mesh> _meshes = new List<Mesh>();
 
@@ -518,16 +523,22 @@ namespace SupplyBarrels
                 AddBoxBeam(mb, mb.T0, new Vector3(x, 0.66f, zc - 0.004f), new Vector3(0.03f, 0.17f, railD + 0.008f), Quaternion.identity, 0.3f);
                 AddBoxBeam(mb, mb.T0, new Vector3(x, 0.15f, zc - 0.004f), new Vector3(0.03f, 0.17f, railD + 0.008f), Quaternion.identity, 0.3f);
             }
-            // Pegs: a wooden peg angled slightly up plus an iron hook lip at the tip, one per slot, on the lower rail.
-            for (int i = 0; i < 6; i++)
+            // Upper slotted wooden bar: 7 projecting timber teeth leaving 6 U-shaped 0.11 m slot gaps
+            // (slots at x = -0.60, -0.36, -0.12, +0.12, +0.36, +0.60) so weapon shafts hang through the gaps
+            // and weapon heads / crossguards rest on top of the teeth (y = 0.695 m).
+            float toothW = 0.13f;
+            float toothH = 0.07f;
+            float toothCy = WallSlotTopY - toothH * 0.5f;   // 0.660 m (aligned with upper rail)
+            for (int k = 0; k < 7; k++)
             {
-                float x = (i - 2.5f) * WallSlotSpacing;
-                Vector3 p0 = new Vector3(x, 0.15f, -railD + 0.005f);
-                Vector3 p1 = new Vector3(x, 0.19f, -0.215f);
-                AddBeam(mb, mb.T0, p0, p1, 0.035f, 0.035f, Vector3.up, 0.3f);
-                AddBeam(mb, mb.T1, p1, p1 + new Vector3(0f, 0.045f, -0.012f), 0.03f, 0.022f, Vector3.right, 0.3f);
-                // iron peg collar where it meets the rail
-                AddBeam(mb, mb.T1, p0 + new Vector3(0f, 0.002f, 0.004f), p0 + (p1 - p0).normalized * 0.03f, 0.046f, 0.046f, Vector3.up, 0.3f);
+                float tx = (k - 3.0f) * WallSlotSpacing;    // -0.72, -0.48, -0.24, 0, +0.24, +0.48, +0.72
+                AddBeam(mb, mb.T0, new Vector3(tx, toothCy, -0.06f), new Vector3(tx, toothCy, -0.24f), toothW, toothH, Vector3.right, 0.18f);
+            }
+            // Forged-iron under-brackets supporting the outer teeth
+            foreach (float sx in new[] { -1f, 1f })
+            {
+                float bx = sx * 0.72f;
+                AddBeam(mb, mb.T1, new Vector3(bx, 0.54f, -0.068f), new Vector3(bx, 0.628f, -0.21f), 0.028f, 0.022f, Vector3.right, 0.15f);
             }
             // Forged-iron straps on the outer stiles, with rivets; corner brackets where stiles meet rails.
             foreach (float x in new[] { -hw + 0.06f, hw - 0.06f })
@@ -573,31 +584,28 @@ namespace SupplyBarrels
                 foreach (float sz in new[] { -1f, 1f })
                     AddBoxBeam(mb, mb.T1, new Vector3(sx * (ex + 0.047f), 0.10f, sz * (hd - 0.09f)), new Vector3(0.007f, 0.07f, 0.06f), Quaternion.identity, 0.1f);
             }
-            // Central notched upper leaning rail
-            AddBeam(mb, mb.T0, new Vector3(-ex - 0.05f, 0.965f, 0f), new Vector3(ex + 0.05f, 0.965f, 0f), 0.13f, 0.09f, Vector3.forward, 0.22f);
-            // Lower troughs / butt-rest ledges on both sides: a floor board with a front lip and slot dividers
+            // Central upper spine rail
+            AddBeam(mb, mb.T0, new Vector3(-ex - 0.05f, 0.945f, 0f), new Vector3(ex + 0.05f, 0.945f, 0f), 0.11f, 0.09f, Vector3.forward, 0.22f);
+            // Two-sided angled slotted wooden bars: 5 projecting teeth per side leaving 4 U-shaped 0.13 m slot gaps.
+            // Front (+Z) and back (-Z) are staggered by +/- StandingSlotOffset (0.14 m total = half pitch) so opposite
+            // spears/polearms never clash at the apex. Each tooth tilts perpendicular to the 13 deg A-frame lean.
+            float toothW = 0.15f;
+            float toothH = 0.065f;
+            float sinL = Mathf.Sin(13f * Mathf.Deg2Rad);
+            float cosL = Mathf.Cos(13f * Mathf.Deg2Rad);
             foreach (float sz in new[] { -1f, 1f })
             {
-                float zIn = sz * 0.07f, zOut = sz * 0.27f;
-                float zMid = (zIn + zOut) * 0.5f;
-                AddBoxBeam(mb, mb.T0, new Vector3(0f, 0.135f, zMid), new Vector3(2f * ex - 0.06f, 0.03f, Mathf.Abs(zOut - zIn)), Quaternion.identity, 0.15f);
-                AddBoxBeam(mb, mb.T0, new Vector3(0f, 0.175f, sz * 0.275f), new Vector3(2f * ex - 0.06f, 0.07f, 0.025f), Quaternion.identity, 0.2f);
-                // slot dividers (4 slots -> 3 inner dividers)
-                // dividers between slots centred at -0.51,-0.17,0.17,0.51 -> at -0.34, 0, 0.34
-                for (int k = -1; k <= 1; k++)
+                float xOff = sz * StandingSlotOffset;
+                for (int k = 0; k < 5; k++)
                 {
-                    float x = k * StandingSlotSpacing;
-                    AddBoxBeam(mb, mb.T0, new Vector3(x, 0.165f, zMid), new Vector3(0.02f, 0.035f, Mathf.Abs(zOut - zIn) - 0.01f), Quaternion.identity, 0.2f);
+                    float tx = (k - 2.0f) * StandingSlotSpacing + xOff;
+                    Vector3 p0 = new Vector3(tx, 0.935f, sz * 0.045f);
+                    Vector3 p1 = p0 + new Vector3(0f, -0.175f * sinL, sz * 0.175f * cosL);
+                    AddBeam(mb, mb.T0, p0, p1, toothW, toothH, Vector3.right, 0.18f);
                 }
-                // iron bands at the trough ends
+                // Iron reinforcement bands near the ends of the spine
                 foreach (float sx in new[] { -1f, 1f })
-                    AddBoxBeam(mb, mb.T1, new Vector3(sx * (ex - 0.10f), 0.176f, sz * 0.289f), new Vector3(0.03f, 0.075f, 0.006f), Quaternion.identity, 0.1f);
-                // notches: small iron-capped saddle blocks on the upper rail between slots, both faces
-                for (int k = -2; k <= 2; k++)
-                {
-                    float x = k * StandingSlotSpacing;
-                    AddBoxBeam(mb, mb.T0, new Vector3(x, 1.02f, sz * 0.058f), new Vector3(0.025f, 0.035f, 0.03f), Quaternion.identity, 0.25f);
-                }
+                    AddBoxBeam(mb, mb.T1, new Vector3(sx * (ex - 0.06f), 0.945f, sz * 0.058f), new Vector3(0.035f, 0.095f, 0.008f), Quaternion.identity, 0.1f);
             }
             // Lower stretcher between the end frames under the troughs
             AddBeam(mb, mb.T0, new Vector3(-ex, 0.07f, 0f), new Vector3(ex, 0.07f, 0f), 0.06f, 0.05f, Vector3.up, 0.2f);
@@ -783,8 +791,8 @@ namespace SupplyBarrels
         private static readonly List<WeaponRackDisplay> Live = new List<WeaponRackDisplay>();
         private static readonly HashSet<string> OrientLogged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        private const float WallLean = 4f;        // degrees, top toward the wall
-        private const float StandingLean = 13f;   // degrees, top toward the central upper rail
+        private const float WallLean = 0f;        // degrees: hangs straight vertically through the wall slot
+        private const float StandingLean = 13f;   // degrees: hangs parallel to the A-frame lean through the angled slot
         private const float MaxLenWall = 1.75f;   // gentle shrink only for extremely long items
         private const float MaxLenStanding = 1.95f;
 
@@ -1114,6 +1122,49 @@ namespace SupplyBarrels
         {
             "sword", "knife", "dagger", "spear", "atgeir", "scythe", "pitchfork", "fishing", "staff", "polearm", "halberd", "battleaxe",
         };
+        // Swords, knives and daggers hang blade-down through the slot with their crossguard/hilt resting on top of the bar.
+        private static readonly string[] BladeDownWords = { "sword", "knife", "dagger" };
+
+        /// <summary>
+        /// Locate the underside Y of the weapon's head or crossguard in the upper half of its rotated bounds
+        /// so the head/guard rests cleanly on top of the slotted bar while the shaft/blade hangs through the gap.
+        /// </summary>
+        private static float FindHeadRestY(List<Vector3> pts, Bounds b)
+        {
+            float fallback = Mathf.Lerp(b.min.y, b.max.y, 0.76f);
+            if (pts == null || pts.Count < 8 || b.size.y < 0.08f) return fallback;
+            const int bins = 16;
+            float[] minX = new float[bins];
+            float[] maxX = new float[bins];
+            int[] cnt = new int[bins];
+            for (int i = 0; i < bins; i++) { minX[i] = float.MaxValue; maxX[i] = float.MinValue; }
+            float minY = b.min.y, len = b.size.y;
+            foreach (var p in pts)
+            {
+                int bi = Mathf.Clamp((int)(((p.y - minY) / len) * bins), 0, bins - 1);
+                cnt[bi]++;
+                if (p.x < minX[bi]) minX[bi] = p.x;
+                if (p.x > maxX[bi]) maxX[bi] = p.x;
+            }
+            float[] wid = new float[bins];
+            for (int i = 0; i < bins; i++) wid[i] = cnt[i] >= 2 ? (maxX[i] - minX[i]) : 0f;
+            // Find the widest band in the upper half (bins 7..15).
+            int peak = -1;
+            float peakW = 0f;
+            for (int i = bins / 2 - 1; i < bins; i++)
+                if (wid[i] > peakW) { peakW = wid[i]; peak = i; }
+            if (peak < 0 || peakW < 0.04f) return fallback;
+            // Walk downward from peak until horizontal width drops to shaft/blade thickness (< 55% of head width).
+            float thresh = peakW * 0.55f;
+            int restBin = peak;
+            for (int i = peak - 1; i >= bins / 3; i--)
+            {
+                if (cnt[i] >= 2 && wid[i] < thresh) break;
+                restBin = i;
+            }
+            float y = minY + (restBin / (float)bins) * len;
+            return Mathf.Clamp(y, Mathf.Lerp(b.min.y, b.max.y, 0.55f), Mathf.Lerp(b.min.y, b.max.y, 0.92f));
+        }
 
         /// <summary>
         /// +1 if the top end (+Y) of an upright item is its head/blade end, -1 if it is the butt, 0 if unknown.
@@ -1194,7 +1245,9 @@ namespace SupplyBarrels
             bool back = !wall && slot >= 4;
             float side = wall ? -1f : (back ? -1f : 1f);   // outward direction of this slot's face along Z
             int col = wall ? slot : slot % 4;
-            float x = wall ? (col - 2.5f) * WeaponRacks.WallSlotSpacing : (col - 1.5f) * WeaponRacks.StandingSlotSpacing;
+            float x = wall
+                ? (col - 2.5f) * WeaponRacks.WallSlotSpacing
+                : (col - 1.5f) * WeaponRacks.StandingSlotSpacing + side * WeaponRacks.StandingSlotOffset;
 
             string detail = "";
             if (kind == Kind.Shield)
@@ -1214,8 +1267,11 @@ namespace SupplyBarrels
 
             if (kind != Kind.Shield)
             {
-                int sign = TopEndSign(havePts ? pts : null, pname + " " + (e.Item?.m_shared?.m_name ?? ""), out detail);
+                string fullName = pname + " " + (e.Item?.m_shared?.m_name ?? "");
+                int sign = TopEndSign(havePts ? pts : null, fullName, out detail);
                 if (kind == Kind.Bow) sign = 0; // bows are symmetric enough; keep as is
+                // Swords, knives and daggers hang blade-down with the crossguard resting on the slotted bar.
+                if (ContainsAny(fullName, BladeDownWords) && sign != 0) sign = -sign;
                 if (sign < 0) RotateAround(vis.transform, Quaternion.Euler(0f, 0f, 180f));
                 // Bows / crossbows: make sure the wide (limb) span runs across the rack, face aligned to the rack.
                 if (Visuals.TryGetLocalBounds(vis, holder.worldToLocalMatrix, out var bb) && bb.size.z > bb.size.x * 1.15f)
@@ -1248,30 +1304,32 @@ namespace SupplyBarrels
                 if (!Visuals.TryGetLocalBounds(vis, toHolder, out b)) { UnityEngine.Object.Destroy(vis); return; }
             }
 
-            float restY, zTarget;
-            if (wall)
-            {
-                restY = WeaponRacks.WallRestY;
-                // back of the item just in front of the pegs / rails
-                zTarget = -0.075f;
-            }
-            else
-            {
-                restY = WeaponRacks.StandingRestY;
-                zTarget = side * 0.19f;
-            }
+            // Re-collect rotated & scaled vertices to locate the head/crossguard underside accurately.
+            toHolder = holder.worldToLocalMatrix;
+            havePts = CollectPoints(vis, toHolder, pts);
+            float headY = FindHeadRestY(havePts ? pts : null, b);
+
+            float slotTopY = wall ? WeaponRacks.WallSlotTopY : WeaponRacks.StandingSlotTopY;
+            float zTarget = wall ? WeaponRacks.WallSlotZ : side * WeaponRacks.StandingSlotZ;
+
             Vector3 delta;
             if (kind == Kind.Shield)
             {
                 float cy = wall ? 0.42f : 0.62f;
                 delta = new Vector3(x - b.center.x, cy - b.center.y, 0f);
                 if (side < 0f) delta.z = zTarget - b.max.z; else delta.z = zTarget - b.min.z;
-                // never sink through the floor
                 if (b.min.y + delta.y < 0.03f) delta.y = 0.03f - b.min.y;
             }
             else
             {
-                delta = new Vector3(x - b.center.x, restY - b.min.y, zTarget - b.center.z);
+                float dy = slotTopY - headY;
+                // On the freestanding rack, keep the bottom of extra-long shafts above the floor.
+                if (!wall && b.min.y + dy < 0.04f) dy = 0.04f - b.min.y;
+                // Align the shaft's Z at headY directly into the center of the slot gap.
+                float zAtHead = wall
+                    ? b.center.z
+                    : b.center.z - side * (headY - b.center.y) * Mathf.Tan(StandingLean * Mathf.Deg2Rad);
+                delta = new Vector3(x - b.center.x, dy, zTarget - zAtHead);
             }
             vis.transform.localPosition += delta;
 

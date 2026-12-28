@@ -308,7 +308,7 @@ namespace SupplyBarrels
             parts.Logs = logs.transform;
             _holders.Add(parts);
             var layout = LogLayout();
-            int slotCount = Mathf.Max(layout.Count, LogCount);
+            int slotCount = Mathf.Max(layout.Count, Mathf.Max(LogCount, MaxSlots));
             for (int i = 0; i < slotCount; i++)
             {
                 var L = layout[i % layout.Count];
@@ -388,8 +388,8 @@ namespace SupplyBarrels
             var list = new List<LogPlacement>();
             PlanStack();
             float mul = _woodReady ? VisualMul() : 1f;
-            float pitchZ = _nestD * mul;
-            float pitchY = _nestH * mul;
+            float pitchZ = _pitchZ;
+            float pitchY = _pitchY;
             int i = 0;
             for (int layer = 0; layer < _nestLayers; layer++)
             {
@@ -403,12 +403,28 @@ namespace SupplyBarrels
                         Radius = (_woodReady ? _packH * 0.5f * mul : LogRadius),
                         Seed = i,
                     };
-                    // Tiny deterministic offsets only (a few millimetres), so the stack stays tight.
-                    p.Pos = new Vector3(0.006f * Jit(i, 3), y, z + 0.002f * Jit(i, 5));
-                    float yaw = 1.0f * Jit(i, 6);
-                    float tilt = 0.6f * Jit(i, 7);
-                    float roll = _woodReady ? 0f : 22.5f * (Jit(i, 8) * 0.5f + 0.5f) + 11f * i;
-                    p.Rot = Quaternion.Euler(roll, yaw, tilt);
+                    // 0.0.23: semi-random, densely hand-stacked look. Deterministic per slot (slot index + layer + depth),
+                    // so the pile is identical on every refresh and every client.
+                    int seed = i * 31 + layer * 7 + j * 13;
+                    // End-for-end 180 degree yaw flips, alternating along the stack with some random swaps, so the
+                    // curled ends face opposite ways and nest instead of all curving the same way.
+                    bool flip = ((i + layer) & 1) == 1;
+                    if (Jit(seed, 12) > 0.55f) flip = !flip;
+                    // Horizontal end stagger: 3-6% of the log length either way.
+                    float stag = (0.03f + 0.03f * (Jit(seed, 3) * 0.5f + 0.5f)) * (Jit(seed, 4) < 0f ? -1f : 1f);
+                    float x = stag * 2f * p.HalfLen;
+                    // Small depth nesting offset, kept inside the side posts.
+                    float zOff = 0.06f * pitchZ * Jit(seed, 5);
+                    // Upper layers settle slightly into the gaps below; the bottom layer stays on the bed.
+                    float yOff = layer == 0 ? 0f : -0.05f * pitchY * (0.5f + 0.5f * Jit(seed, 9));
+                    p.Pos = new Vector3(x, y + yOff, z + zOff);
+                    float yaw = (flip ? 180f : 0f) + YawJitDeg * Jit(seed, 6);   // +/-3 degrees yaw
+                    float pitch = 1.5f * Jit(seed, 7);                     // +/-1.5 degrees pitch
+                    float roll = _woodReady ? 8f * Jit(seed, 8)            // +/-8 degrees roll around the flat-up pose
+                                            : 22.5f * (Jit(i, 8) * 0.5f + 0.5f) + 11f * i;
+                    // 0.0.26: the bottom layer lies flat on the bed rails (no roll/pitch), so no corner dips into them.
+                    if (layer == 0) { pitch = 0f; roll = 0f; }
+                    p.Rot = Quaternion.Euler(roll, yaw, pitch);
                     list.Add(p);
                 }
             }
@@ -533,8 +549,9 @@ namespace SupplyBarrels
         }
 
         /// <summary>
-        /// 0.0.21 compact cradle. Same style as before (two U-shaped side cradles with flared finials, splayed feet,
-        /// side X-braces, two lower crossbars, upper tie rails, centre straps) but at fixed architectural thickness
+        /// 0.0.26 cradle. Two U-shaped side cradles with straight vertical posts, outward-flared finials, splayed feet,
+        /// two lower crossbars (along X) under the bed, and front-to-back (Z) base cross-beams under each cradle and
+        /// at the centre. The old side X-braces and upper tie rails (along X) are gone. Fixed architectural thickness
         /// (BarT = 0.05 m) and with the side cradles at the 20% / 80% marks of the log length, so the logs overhang
         /// the rack by ~20% of their length on each side. Crossbars and tie rails span only between the two cradles.
         /// </summary>
@@ -544,32 +561,26 @@ namespace SupplyBarrels
             float L = (_woodReady ? _refLenUse : OldLogLen) * mul;
             float cx = SupportFrac * L;                       // cradle centre plane: 0.30 L from centre = 20% / 80%
             float logHalf = 0.5f * L;
-            float stackHalfD = _depth * 0.5f * _packD * PackFactor * mul;
-            float zPost = stackHalfD + 0.035f;                // side posts just outside the stacked logs
+            float zPost = _zPost;                             // 0.0.26: vertical posts, set from the log clearance
             float zOut = zPost + 0.03f;
-            float railY = _bedTop - BarT * 0.5f;              // lower crossbar centre
-            float stackTop = _bedTop + _layers * _packH * PackFactor * mul;
-            float top = Mathf.Max(stackTop + 0.10f, railY + 0.55f);
+            float railY = _bedTop - BarT * 0.5f;              // bottom rail centre
+            float stackTop = _pileTop;
+            float top = Mathf.Max(stackTop + 0.10f, (railY + 0.55f) * CradleGrow);
             _frameTop = top;
             _frameHalfD = zOut + BarT * 0.5f;
             _supportX = cx;
+            _postInnerZ = zPost - PostHalfZ;
 
+            // 0.0.26: U cradle with straight vertical posts. The finials flare outward only, so nothing curls
+            // inward over the pile, and the posts' inner faces stay at one Z from the bed to the top.
             Vector2[] cradle =
             {
-                new Vector2(-zPost * 0.62f, top - 0.115f),
-                new Vector2(-zPost * 0.84f, top - 0.075f),
-                new Vector2(-zOut,          top),             // flared finial (back)
-                new Vector2(-zPost * 0.90f, top - 0.15f),
-                new Vector2(-zPost * 0.80f, railY + (top - railY) * 0.45f),
-                new Vector2(-zPost * 0.76f, railY + 0.055f),
-                new Vector2(-zPost * 0.62f, railY),           // bottom rail
-                new Vector2( zPost * 0.62f, railY),
-                new Vector2( zPost * 0.76f, railY + 0.055f),
-                new Vector2( zPost * 0.80f, railY + (top - railY) * 0.45f),
-                new Vector2( zPost * 0.90f, top - 0.15f),
-                new Vector2( zOut,          top),             // flared finial (front)
-                new Vector2( zPost * 0.84f, top - 0.075f),
-                new Vector2( zPost * 0.62f, top - 0.115f),
+                new Vector2(-zOut,  top),              // flared finial (back), outward only
+                new Vector2(-zPost, top - 0.12f),
+                new Vector2(-zPost, railY),            // vertical back post
+                new Vector2( zPost, railY),            // bottom rail
+                new Vector2( zPost, top - 0.12f),      // vertical front post
+                new Vector2( zOut,  top),              // flared finial (front), outward only
             };
             float footX = Mathf.Min(cx + 0.05f, logHalf - 0.03f);
             foreach (float sx in new[] { -1f, 1f })
@@ -577,7 +588,7 @@ namespace SupplyBarrels
                 float x = sx * cx;
                 Polyline(mb, x, cradle, BarT, BarT * 1.15f);
 
-                // Four short splayed feet (two per side), touching y = 0, kept inside the log ends.
+                // Four short splayed feet (two per side), touching y = 0, kept inside the log ends and below the bed.
                 foreach (float sz in new[] { -1f, 1f })
                 {
                     Vector3 topP = new Vector3(x, railY + 0.015f, sz * zPost * 0.62f);
@@ -586,36 +597,35 @@ namespace SupplyBarrels
                     AddBeam(mb, foot + Vector3.down * 0.012f, foot + Vector3.up * 0.012f, BarT * 1.25f, BarT * 1.25f, Vector3.right);
                 }
 
-                // Side X-brace between the posts, on the outside of the cradle.
-                float xo = x + sx * (BarT * 0.5f + 0.008f);
-                float by0 = railY + 0.095f, by1 = Mathf.Max(by0 + 0.15f, top - 0.23f);
-                float bz = zPost * 0.74f;
-                AddBeam(mb, new Vector3(xo, by0, -bz), new Vector3(xo, by1, bz), 0.022f, 0.034f, Vector3.right, 0.0f);
-                AddBeam(mb, new Vector3(xo, by1, -bz), new Vector3(xo, by0, bz), 0.022f, 0.034f, Vector3.right, 0.0f);
-                AddRivet(mb, new Vector3(xo + sx * 0.012f, (by0 + by1) * 0.5f, 0f), Vector3.right, 0.03f);
-                foreach (var pz in new[] { new Vector2(by0, -bz), new Vector2(by1, bz), new Vector2(by1, -bz), new Vector2(by0, bz) })
-                    AddRivet(mb, new Vector3(xo + sx * 0.012f, pz.x, pz.y), Vector3.right, 0.022f);
+                // 0.0.26: side X-braces removed (they ran diagonally across the cradle opening, through the logs).
+                // Replaced by a front-to-back (Z) base cross-beam under each cradle, below the bottom rail.
+                float zbY = railY - BarT * 0.5f - 0.020f;
+                AddBeam(mb, new Vector3(x, zbY, -zPost), new Vector3(x, zbY, zPost), 0.036f, 0.036f, Vector3.up);
+                foreach (float sz in new[] { -1f, 1f })
+                    AddRivet(mb, new Vector3(x + sx * 0.020f, zbY, sz * zPost * 0.86f), Vector3.right, 0.022f);
             }
 
-            // Two lower crossbars between the cradles, carrying the log bed.
-            float zBar = Mathf.Min(stackHalfD * 0.5f, zPost * 0.5f);
+            // Two lower crossbars between the cradles (along X), carrying the log bed. Top = bed top.
+            float zBar = Mathf.Min(_pileHalfD * 0.5f, zPost * 0.5f);
             foreach (float sz in new[] { -1f, 1f })
                 AddBeam(mb, new Vector3(-cx, railY, sz * zBar), new Vector3(cx, railY, sz * zBar), BarT, BarT, Vector3.forward);
-            // Upper tie rails near the finials, between the cradles.
-            foreach (float sz in new[] { -1f, 1f })
-                AddBeam(mb, new Vector3(-cx, top - 0.115f, sz * zPost * 0.90f), new Vector3(cx, top - 0.115f, sz * zPost * 0.90f), 0.034f, 0.034f, Vector3.forward);
+            // 0.0.26: upper tie rails (along X, near the finials) removed.
 
-            // Decorative centre straps.
+            // Decorative centre straps, kept below the bed top so they never enter the logs.
             foreach (float sz in new[] { -1f, 1f })
             {
                 float z = sz * (zBar + BarT * 0.5f + 0.006f);
-                AddBeam(mb, new Vector3(0f, 0.035f, z), new Vector3(0f, railY + BarT * 0.5f + 0.06f, z), 0.075f, 0.012f, Vector3.right);
-                AddRivet(mb, new Vector3(0f, 0.075f, z + sz * 0.008f), Vector3.forward, 0.024f);
+                AddBeam(mb, new Vector3(0f, 0.030f, z), new Vector3(0f, _bedTop - 0.006f, z), 0.075f, 0.012f, Vector3.right);
+                AddRivet(mb, new Vector3(0f, 0.065f, z + sz * 0.008f), Vector3.forward, 0.024f);
             }
-            AddBeam(mb, new Vector3(0f, railY - 0.015f, -zBar), new Vector3(0f, railY - 0.015f, zBar), 0.07f, 0.018f, Vector3.right);
+            // Centre front-to-back (Z) base cross-beam under the bed, post to post.
+            float zcY = railY - BarT * 0.5f - 0.020f;
+            AddBeam(mb, new Vector3(0f, zcY, -zPost), new Vector3(0f, zcY, zPost), 0.06f, 0.030f, Vector3.up);
 
             return mb.Build("sb_bronze_wood_holder_frame", false);
         }
+
+        
 
         /// <summary>Chunky faceted log along X: octagonal bark sides (submesh 0) and cut end grain (submesh 1).</summary>
         private static Mesh BuildLogMesh(float halfLen, float radius, int seed)
@@ -1257,7 +1267,25 @@ namespace SupplyBarrels
         private static int _nestDepth = 3, _nestLayers = 4;
         private const float NestMinFrac = 0.60f;    // never closer than 60% of the AABB (avoid heavy interpenetration)
         private const float NestMaxFrac = 0.92f;    // always at least a little tighter than the AABB
-        private const int MaxSlots = 24;
+        private const int MaxSlots = 40;            // 0.0.24: dense pile in the enlarged cradle
+        // 0.0.24: the cradle is ~50% larger in height and depth than the 0.0.21-0.0.23 plan (length, supports at
+        // 20%/80% and the 0.05 m beams unchanged). The pile inside is packed at the tight nest pitch.
+        private const float CradleGrow = 1.5f;
+        private const int MinDenseLogs = 18;        // full pile should show at least this many logs
+        private static float _pileHalfD = 0.3f;     // half depth of the enlarged log pile area
+        private static float _pileTop = 0.9f;       // top of the enlarged log pile area
+        private static float _pitchZ = OldLogDia, _pitchY = OldLogDia;   // actual spacing used by LogLayout
+        // 0.0.26: clearance so logs never intersect the cradle beams.
+        private const float YawJitDeg = 3f;         // +/- yaw jitter (also swings the log ends into Z)
+        private const float ZJitterFrac = 0.06f;    // depth jitter as a fraction of the depth pitch
+        private const float PostClearance = 0.018f; // gap between the outermost log surface and the post inner face
+        private const float PostHalfZ = BarT * 1.15f * 0.5f;   // half thickness of a vertical post across Z
+        private const float MaxPostWiden = 0.12f;   // posts may move out at most this far past the 0.0.25 position
+        private static float _maxWoodLen = OldLogLen, _maxWoodH = OldLogDia, _maxWoodD = OldLogDia;
+        private static float _zPost = 0.6f;         // post centre plane (Z)
+        private static float _postInnerZ = 0.57f;   // inner face of the vertical posts
+        private static float _logOuterZ = 0f;       // outermost log surface incl. jitter, yaw, roll and pitch
+        private static float _basePostZ = 0.6f;     // 0.0.25 post position, for the widening limit
         private static float _plannedMul = -1f;
         private static bool _plannedReady;
 
@@ -1323,6 +1351,7 @@ namespace SupplyBarrels
                 }
                 if (maxLen <= 0.01f) return false;
                 _refLen = maxLen; _refH = Mathf.Max(0.02f, maxH); _refD = Mathf.Max(0.02f, maxD);
+                _maxWoodLen = maxLen; _maxWoodH = Mathf.Max(0.02f, maxH); _maxWoodD = Mathf.Max(0.02f, maxD);
                 ChoosePackSize();
                 // Types without a vanilla visual use a procedural log at the reference size.
                 foreach (var wv in _woodVisuals.Values)
@@ -1524,7 +1553,11 @@ namespace SupplyBarrels
             return n % 2 == 1 ? v[n / 2] : 0.5f * (v[n / 2 - 1] + v[n / 2]);
         }
 
-        /// <summary>Picks depth (2-3) and layers (2-4) so the tightly packed full stack stays around chest height.</summary>
+        /// <summary>
+        /// 0.0.24: the 0.0.21-0.0.23 plan (depth 2-3, layers 2-4) is kept only as the baseline cradle size. The cradle
+        /// is then grown by CradleGrow (1.5x) in depth and in stack height, and the pile is filled with as many
+        /// tightly nested quarters as fit across that enlarged depth and up that enlarged height.
+        /// </summary>
         private static void PlanStack()
         {
             float mul = _woodReady ? VisualMul() : 1f;
@@ -1537,15 +1570,134 @@ namespace SupplyBarrels
             _layers = 4;
             while (_layers > 2 && _bedTop + _layers * pitchY > MaxStackTop) _layers--;
             _depth = 3 * pitchZ <= 1.0f ? 3 : 2;
-            // Frame plan above is unchanged from 0.0.21. Nest plan: same depth count, tighter pitch, and as many
-            // layers as fit inside the 0.0.21 stack height (capped by the 24 slots).
             if (!_woodReady) { _nestH = _packH * PackFactor; _nestD = _packD * PackFactor; }
-            _nestDepth = _depth;
-            float stackH = _layers * pitchY;
-            float npY = Mathf.Max(0.01f, _nestH * mul);
-            _nestLayers = Mathf.Clamp(Mathf.FloorToInt(stackH / npY + 0.15f), _layers, Mathf.Max(_layers, MaxSlots / Mathf.Max(1, _nestDepth)));
-            while (_nestLayers > _layers && _bedTop + (_nestLayers - 1) * npY + _packH * mul > _bedTop + stackH + _packH * 0.5f * mul) _nestLayers--;
+
+            // Baseline (0.0.23) pile size, then enlarged by ~50% in depth and height.
+            float baseHalfD = _depth * 0.5f * _packD * PackFactor * mul;
+            float baseH = _layers * pitchY;
+            _pileHalfD = baseHalfD * CradleGrow;
+            _pileTop = _bedTop + baseH * CradleGrow;
+
+            float bodyD = Mathf.Max(0.01f, _nestD * mul);
+            float bodyH = Mathf.Max(0.01f, _nestH * mul);
+            _pitchZ = bodyD;
+            _pitchY = bodyH;
+            FitPile(mul);
+
+            // Keep the full pile dense: if the tight body pitch still leaves fewer than MinDenseLogs, close the
+            // spacing a little (never below 60% of the body size, so quarters stay flush rather than merged).
+            for (int step = 0; step < 20 && _nestDepth * _nestLayers < MinDenseLogs; step++)
+            {
+                _pitchZ = Mathf.Max(bodyD * 0.60f, _pitchZ * 0.95f);
+                _pitchY = Mathf.Max(bodyH * 0.60f, _pitchY * 0.95f);
+                FitPile(mul);
+            }
+            // Slot cap: drop the top layer(s) first, then outer depth, so the pile never exceeds the slots.
+            while (_nestDepth * _nestLayers > MaxSlots && _nestLayers > 1) _nestLayers--;
+            while (_nestDepth * _nestLayers > MaxSlots && _nestDepth > 1) _nestDepth--;
+            // 0.0.26: posts and depth are set last, after pitch tightening and the slot cap.
+            PlanPostClearance(mul);
         }
+
+        /// <summary>Counts how many logs at the current pitch fit across the enlarged pile depth and up its height.</summary>
+        private static void FitPile(float mul)
+        {
+            // Across: start from the 0.0.25 depth; PlanPostClearance then drops outer columns that would reach the posts.
+            float spanD = 2f * (_pileHalfD + 0.045f * mul) + 0.10f * _nestD * mul;
+            _nestDepth = Mathf.Max(1, Mathf.FloorToInt((spanD - _nestD * mul) / _pitchZ + 1.001f));
+            // Up: fill to the inside of the cradle top (the frame top sits a little above the pile), so the
+            // enlarged cradle is filled rather than leaving an empty band under the tie rails.
+            float railY = _bedTop - BarT * 0.5f;
+            float frameTop = Mathf.Max(_pileTop + 0.10f, (railY + 0.55f) * CradleGrow);
+            float fillTop = Mathf.Max(_pileTop, frameTop - 0.04f);
+            float spanH = (fillTop - _bedTop) + 0.10f * _nestH * mul;
+            _nestLayers = Mathf.Max(1, Mathf.FloorToInt((spanH - _nestH * mul) / _pitchY + 1.001f));
+        }
+
+        /// <summary>
+        /// 0.0.26: worst-case half extent of any wood piece around its slot origin, after the slot rotation
+        /// (roll around X, then pitch around Z, then yaw around Y, as Quaternion.Euler applies them) and after the
+        /// bottom-alignment shift that PlaceVisual applies. Uses every wood type's full AABB, so curled ends count.
+        /// bottomLayer: roll and pitch are zero there.
+        /// </summary>
+        private static void WorstLogExtent(float mul, bool bottomLayer, out float halfZ, out float down)
+        {
+            halfZ = 0f; down = 0f;
+            float rollMax = bottomLayer ? 0f : (_woodReady ? 8f : 40f);
+            float pitchMax = bottomLayer ? 0f : 1.5f;
+            var sizes = new List<Vector3>();
+            var dys = new List<float>();
+            if (_woodReady)
+            {
+                foreach (var wv in _woodVisuals.Values)
+                {
+                    if (wv.Template == null) continue;
+                    sizes.Add(wv.Size * mul);
+                    dys.Add((wv.Size.y - _nestH) * 0.5f * mul);
+                }
+            }
+            if (sizes.Count == 0)
+            {
+                float r = Mathf.Max(_packH, _packD) * mul;
+                sizes.Add(new Vector3(_refLenUse * mul, r, r));
+                dys.Add(0f);
+            }
+            for (int t = 0; t < sizes.Count; t++)
+            {
+                Vector3 sz = sizes[t];
+                float dy = dys[t];
+                for (int a = 0; a < 2; a++)
+                for (int b = 0; b < 2; b++)
+                for (int c = 0; c < 2; c++)
+                {
+                    Quaternion q = Quaternion.Euler(a == 0 ? -rollMax : rollMax, b == 0 ? -YawJitDeg : YawJitDeg, c == 0 ? -pitchMax : pitchMax);
+                    for (int k = 0; k < 8; k++)
+                    {
+                        var p = new Vector3(((k & 1) == 0 ? -0.5f : 0.5f) * sz.x,
+                                            ((k & 2) == 0 ? -0.5f : 0.5f) * sz.y + dy,
+                                            ((k & 4) == 0 ? -0.5f : 0.5f) * sz.z);
+                        Vector3 w = q * p;
+                        halfZ = Mathf.Max(halfZ, Mathf.Abs(w.z));
+                        down = Mathf.Max(down, -w.y - _nestH * 0.5f * mul);
+                    }
+                }
+            }
+        }
+
+        /// <summary>Outermost Z reached by any log surface in a pile 'depth' logs across, including Z jitter.</summary>
+        private static float OuterLogZ(int depth, float mul, float halfZ)
+        {
+            float outerCenter = (depth - 1) * 0.5f * _pitchZ;
+            return outerCenter + ZJitterFrac * _pitchZ + halfZ;
+        }
+
+        /// <summary>
+        /// 0.0.26: choose the post Z so the outermost logs (full mesh, plus Z jitter, yaw, roll and pitch) stay
+        /// PostClearance inside the posts' inner faces. Depth is reduced only if keeping it would push the posts
+        /// more than MaxPostWiden past their 0.0.25 position. Also records how far logs could dip below the bed.
+        /// </summary>
+        private static void PlanPostClearance(float mul)
+        {
+            _basePostZ = _pileHalfD + 0.035f;
+            WorstLogExtent(mul, false, out float halfZUp, out float downUp);
+            WorstLogExtent(mul, true, out float halfZBot, out float downBot);
+            _logDownBot = downBot;
+            _logDownUp = downUp;
+            float halfZ = Mathf.Max(halfZUp, halfZBot);
+            int depth = Mathf.Max(1, _nestDepth);
+            while (depth > 1)
+            {
+                float need = OuterLogZ(depth, mul, halfZ) + PostClearance + PostHalfZ;
+                if (need <= _basePostZ + MaxPostWiden) break;
+                depth--;
+            }
+            _nestDepth = depth;
+            float needZ = OuterLogZ(depth, mul, halfZ) + PostClearance + PostHalfZ;
+            _zPost = Mathf.Max(_basePostZ, needZ);
+            _postInnerZ = _zPost - PostHalfZ;
+            _logOuterZ = OuterLogZ(depth, mul, halfZ);
+        }
+        private static float _logDownBot, _logDownUp;
 
         /// <summary>
         /// 0.0.22: roll the aligned quarter around its long axis so the broad flat split face points up (as dropped
@@ -1690,9 +1842,9 @@ namespace SupplyBarrels
             _frameMesh = frame;
             var layout = LogLayout();
             float L = (_woodReady ? Mathf.Max(_refLen, _refLenUse) : OldLogLen) * mul;
-            float stackTop = _bedTop + _layers * _packH * PackFactor * mul;
+            float stackTop = _pileTop;
             float top = Mathf.Max(_frameTop, stackTop);
-            float halfD = Mathf.Max(_frameHalfD, _depth * 0.5f * _packD * PackFactor * mul + 0.5f * _packD * mul);
+            float halfD = Mathf.Max(_frameHalfD, _pileHalfD + 0.5f * _packD * mul);
             for (int h = _holders.Count - 1; h >= 0; h--)
             {
                 var hp = _holders[h];
@@ -1722,15 +1874,25 @@ namespace SupplyBarrels
                 catch (Exception e) { Plugin.Log?.LogWarning($"Wood Holder: rescale failed: {e.Message}"); }
             }
             _layoutVersion++;
-            Plugin.Log?.LogInfo($"Wood Holder: compact rack, logs {_depth} deep x {_layers} layers ({VisibleLogs()} shown when full), " +
+            Plugin.Log?.LogInfo($"Wood Holder: cradle ~{CradleGrow:0.##}x larger in height/depth (baseline plan {_depth} deep x {_layers} layers), pile area {2f * _pileHalfD:0.###} deep x {_pileTop - _bedTop:0.###} high, " +
                                 $"pack size {_packD:0.###} deep x {_packH:0.###} high, log length {_refLenUse:0.###}, supports at x=+/-{_supportX:0.###} " +
                                 $"(20%/80% of length), frame top {_frameTop:0.###}, scale {mul:0.##}; nested quarters {_nestDepth} deep x {_nestLayers} layers, " +
-                                $"nest pitch {_nestD:0.###} deep x {_nestH:0.###} high.");
+                                $"nest pitch {_pitchZ:0.###} deep x {_pitchY:0.###} high, {VisibleLogs()} shown when full; " +
+                                $"posts at z=+/-{_zPost:0.###} (inner face +/-{_postInnerZ:0.###}), outermost log surface +/-{_logOuterZ:0.###}, " +
+                                $"side clearance {_postInnerZ - _logOuterZ:0.###}, bottom-layer dip below bed {_logDownBot:0.###}, upper-layer dip {_logDownUp:0.###}.");
         }
 
         private static void ApplyLayout(HolderParts hp, List<LogPlacement> layout, float mul)
         {
             var logs = hp.Logs;
+            // 0.0.24: grow the slot list if the dense layout needs more slots than were created.
+            while (logs.childCount < layout.Count && logs.childCount > 0)
+            {
+                int n = logs.childCount;
+                var extra = UnityEngine.Object.Instantiate(logs.GetChild(0).gameObject, logs, false);
+                extra.name = "sb_log_" + n.ToString("00");
+                extra.SetActive(false);
+            }
             for (int i = 0; i < logs.childCount; i++)
             {
                 var slot = logs.GetChild(i);
