@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using HarmonyLib;
 using Jotunn.Configs;
 using Jotunn.Entities;
 using Jotunn.Managers;
@@ -32,10 +31,10 @@ namespace SupplyBarrels
         public const string BarsName = "sb_ingot_bars";
 
         // Footprint (root space, metres).
-        public const float HalfW = 0.50f;     // X
-        public const float HalfD = 0.40f;     // Z
-        public const float DeckTop = 0.11f;   // top of the deck planks
-        private const float RunnerTop = 0.072f;
+        public const float HalfW = 1.00f;     // X: 2.0 m footprint, about one 2x2 wood floor panel
+        public const float HalfD = 1.00f;     // Z
+        public const float DeckTop = 0.25f;   // top of the deck planks: traditional pallet height (~12-14% of width)
+        private const float RunnerTop = 0.17f; // top of the stringers; deck boards are 0.08 m thick
 
         public const int BarCount = 50;
         public const int IconBars = 25;
@@ -50,8 +49,8 @@ namespace SupplyBarrels
         private const float Pitch5 = 0.124f;  // spacing of the 5 bars across (bar width + gap)
         private const float Pitch2 = 0.296f;  // spacing of the 2 rows (bar length + gap)
 
-        public const float SnapHalfW = 0.52f;
-        public const float SnapHalfD = 0.42f;
+        public const float SnapHalfW = 1.02f;
+        public const float SnapHalfD = 1.02f;
 
         public static BarrelDef MakeDef() => new BarrelDef
         {
@@ -314,7 +313,7 @@ namespace SupplyBarrels
             barsRoot.layer = layer;
             var barMesh = BuildIngotMesh();
             _meshes.Add(barMesh);
-            var layout = BarLayout();
+            var layout = BarLayout(1f);
             for (int i = 0; i < layout.Count; i++)
             {
                 var go = new GameObject("sb_ingot_" + i.ToString("00"));
@@ -392,44 +391,42 @@ namespace SupplyBarrels
         }
 
         /// <summary>
-        /// 50 bar positions, bottom-up: 5 layers of 2 rows x 5 bars. Even layers: bars run along Z (5 across X);
-        /// odd layers criss-cross 90 degrees (bars run along X, 5 across Z). Small deterministic hand-stacked jitter.
-        /// Within a layer the fill order alternates rows so partial layers look naturally stacked.
+        /// 0.0.22: up to 50 positions for 1:1 vanilla ingots, bottom-up, criss-cross layers. Each layer is a grid of
+        /// rows x columns sized from the measured ingot so the bars fit inside the 2 x 2 m deck with a small margin.
+        /// Even layers: bars run along Z; odd layers: bars run along X.
         /// </summary>
-        internal static List<BarPlacement> BarLayout()
+        internal static List<BarPlacement> BarLayout(float scale)
         {
+            EnsureIngotVisuals();
             var list = new List<BarPlacement>();
+            float len = _ingotLen * scale, wid = _ingotWid * scale, hgt = _ingotHgt * scale;
+            float gap = 0.015f * scale;
+            float usable = HalfW * 2f - 0.10f;
+            int cols = Mathf.Max(1, Mathf.FloorToInt((usable + gap) / (wid + gap)));
+            int rows = Mathf.Max(1, Mathf.FloorToInt((usable + gap) / (len + gap)));
+            float pitchC = wid + gap, pitchR = len + gap;
+            int perLayer = Mathf.Max(1, cols * rows);
             int i = 0;
-            for (int L = 0; L < Layers; L++)
+            for (int L = 0; list.Count < BarCount && L < 12; L++)
             {
                 bool cross = (L & 1) == 1;
-                float y = DeckTop + L * (BarHgt - 0.001f);
-                float stagger = cross ? 0.0f : (L == 2 || L == 4 ? 0.012f : 0f);
-                // fill order: row 0 bars 0..4, row 1 bars 0..4
-                for (int n = 0; n < PerLayer; n++, i++)
+                float y = DeckTop + L * hgt * 0.98f;
+                for (int n = 0; n < perLayer && list.Count < BarCount; n++, i++)
                 {
-                    int row = n / 5;
-                    int j = n % 5;
-                    float across = (j - 2f) * Pitch5 + stagger * (row == 0 ? 1f : -1f);
-                    float along = (row - 0.5f) * Pitch2;
+                    int row = n / cols;
+                    int j = n % cols;
+                    float across = (j - (cols - 1) * 0.5f) * pitchC;
+                    float along = (row - (rows - 1) * 0.5f) * pitchR;
                     Vector3 pos;
                     float yaw;
-                    if (!cross)
-                    {
-                        pos = new Vector3(across, y, along);
-                        yaw = 90f; // length along Z
-                    }
-                    else
-                    {
-                        pos = new Vector3(along, y, across);
-                        yaw = 0f;  // length along X
-                    }
+                    if (!cross) { pos = new Vector3(across, y, along); yaw = 90f; }
+                    else { pos = new Vector3(along, y, across); yaw = 0f; }
                     pos += new Vector3(0.004f * Jit(i, 1), 0f, 0.004f * Jit(i, 2));
-                    yaw += 2.5f * Jit(i, 3);
-                    float tilt = 0.6f * Jit(i, 4);
-                    list.Add(new BarPlacement { Pos = pos, Rot = Quaternion.Euler(0f, yaw, tilt) });
+                    yaw += 1.5f * Jit(i, 3);
+                    list.Add(new BarPlacement { Pos = pos, Rot = Quaternion.Euler(0f, yaw, 0f) });
                 }
             }
+            _perLayer = perLayer;
             return list;
         }
 
@@ -469,31 +466,62 @@ namespace SupplyBarrels
                 if (it == null) continue;
                 int s = Mathf.Max(0, it.m_stack);
                 total += s;
-                string m = MetalOf(it);
+                string m = BarrelLookup.ItemPrefabName(it);
+                if (string.IsNullOrEmpty(m)) m = MetalOf(it);
                 for (int k = 0; k < s && metals.Count < BarCount; k++) metals.Add(m);
             }
             return metals;
         }
 
-        /// <summary>Shows one bar per entry in 'metals' (null/empty = empty pallet), each with its metal material.</summary>
+        /// <summary>Shows one bar per entry in 'metals' (null/empty = empty pallet), using the 1:1 vanilla dropped ingot mesh when available.</summary>
         internal static void SetBars(Transform bars, List<string> metals, float scale)
         {
             if (bars == null) return;
+            EnsureIngotVisuals();
             int count = metals == null ? 0 : Mathf.Min(metals.Count, BarCount);
+            var layout = BarLayout(scale);
             for (int c = 0; c < bars.childCount; c++)
             {
                 var ch = bars.GetChild(c);
                 if (!ch.name.StartsWith("sb_ingot_", StringComparison.Ordinal)) continue;
                 int idx;
                 if (!int.TryParse(ch.name.Substring(ch.name.Length - 2), out idx)) continue;
-                bool on = idx < count;
+                bool on = idx < count && idx < layout.Count;
                 if (ch.gameObject.activeSelf != on) ch.gameObject.SetActive(on);
                 if (!on) continue;
-                ch.localScale = new Vector3(scale, scale, scale);
+                ch.localPosition = layout[idx].Pos;
+                ch.localRotation = layout[idx].Rot;
+                string key = metals[idx] ?? "Iron";
+                var vis = FindIngotVisual(key);
+                bool vanilla = vis != null && vis.Template != null;
+                if (vanilla) EnsureIngotChild(ch, vis, scale);
+                for (int k = 0; k < ch.childCount; k++)
+                {
+                    var sub = ch.GetChild(k);
+                    if (!sub.name.StartsWith(IngotVisPrefix, StringComparison.Ordinal)) continue;
+                    bool want = vanilla && sub.name == IngotVisPrefix + vis.Name;
+                    if (sub.gameObject.activeSelf != want) sub.gameObject.SetActive(want);
+                }
                 var mr = ch.GetComponent<MeshRenderer>();
-                var mat = MetalMaterial(_srcMaterial, metals[idx]);
-                if (mr != null && mat != null && mr.sharedMaterial != mat) mr.sharedMaterial = mat;
+                if (mr != null) mr.enabled = !vanilla;
+                ch.localScale = vanilla ? Vector3.one : new Vector3(scale, scale, scale);
+                if (vanilla || mr == null) continue;
+                var mat = MetalMaterial(_srcMaterial, MetalOfName(key));
+                if (mat != null && mr.sharedMaterial != mat) mr.sharedMaterial = mat;
             }
+        }
+
+        private static string MetalOfName(string key)
+        {
+            string n = (key ?? "").ToLowerInvariant();
+            if (n.Contains("flametal")) return "flametal";
+            if (n.Contains("blackmetal") || n.Contains("black_metal")) return "blackmetal";
+            if (n.Contains("bronze")) return "bronze";
+            if (n.Contains("copper")) return "copper";
+            if (n.Contains("silver")) return "silver";
+            if (n.Contains("tin")) return "tin";
+            if (n.Contains("iron")) return "iron";
+            return "steel";
         }
 
         // ------------------------------------------------------------------ mesh building
@@ -606,11 +634,11 @@ namespace SupplyBarrels
         {
             var mb = new MB();
             float runnerH = RunnerTop + 0.002f;
-            float[] rx = { -0.43f, 0f, 0.43f };
+            float[] rx = { -0.84f, 0f, 0.84f };
             foreach (float x in rx)
-                AddBeam(mb, 0, new Vector3(x, runnerH * 0.5f - 0.001f, -HalfD + 0.01f), new Vector3(x, runnerH * 0.5f - 0.001f, HalfD - 0.01f), 0.09f, runnerH, Vector3.right, 0.16f);
+                AddBeam(mb, 0, new Vector3(x, runnerH * 0.5f - 0.001f, -HalfD + 0.02f), new Vector3(x, runnerH * 0.5f - 0.001f, HalfD - 0.02f), 0.14f, runnerH, Vector3.right, 0.16f);
 
-            const int planks = 6;
+            const int planks = 8;
             float gap = 0.014f;
             float plankD = (HalfD * 2f - gap * (planks - 1)) / planks;
             float plankH = DeckTop - RunnerTop;
@@ -908,8 +936,148 @@ namespace SupplyBarrels
                     height[idx] = h;
                 }
         }
-    }
 
+
+        // ------------------------------------------------------------------ 0.0.22: 1:1 vanilla dropped ingot visuals
+
+        private const string IngotVisPrefix = "sb_ingot_vis_";
+        private static readonly string[] IngotPrefabs = { "Tin", "Copper", "Bronze", "Iron", "Silver", "BlackMetal", "Flametal", "FlametalNew" };
+
+        private sealed class IngotVisual
+        {
+            public string Name;
+            public GameObject Template;   // aligned long axis on X, centred in XZ, bottom at y = 0
+            public Vector3 BasePos;
+            public Quaternion BaseRot;
+            public Vector3 BaseScale;
+            public Vector3 Size;          // x length, y height, z width
+        }
+
+        private static readonly Dictionary<string, IngotVisual> _ingotVisuals = new Dictionary<string, IngotVisual>(StringComparer.OrdinalIgnoreCase);
+        private static GameObject _ingotTemplateRoot;
+        private static bool _ingotsReady;
+        private static float _nextIngotTry;
+        private static float _ingotLen = BarLen, _ingotWid = BarWid, _ingotHgt = BarHgt;
+        private static int _perLayer = PerLayer;
+        internal static bool IngotsReady => _ingotsReady;
+
+        internal static bool EnsureIngotVisuals()
+        {
+            if (_ingotsReady) return true;
+            if (Time.realtimeSinceStartup < _nextIngotTry) return false;
+            _nextIngotTry = Time.realtimeSinceStartup + 1f;
+            try
+            {
+                if (ObjectDB.instance == null || ObjectDB.instance.GetItemPrefab("Iron") == null) return false;
+                if (_ingotTemplateRoot == null)
+                {
+                    _ingotTemplateRoot = new GameObject("sb_ingot_visual_templates");
+                    _ingotTemplateRoot.transform.position = new Vector3(0f, -5000f, 0f);
+                    UnityEngine.Object.DontDestroyOnLoad(_ingotTemplateRoot);
+                }
+                var report = new System.Text.StringBuilder();
+                var lens = new List<float>(); var wids = new List<float>(); var hgts = new List<float>();
+                foreach (var name in IngotPrefabs)
+                {
+                    var iv = new IngotVisual { Name = name };
+                    GameObject prefab = null;
+                    try { prefab = ObjectDB.instance.GetItemPrefab(name); } catch (Exception) { }
+                    if (prefab != null)
+                    {
+                        try { iv.Template = BuildIngotTemplate(prefab, name, out iv.Size); }
+                        catch (Exception e) { Plugin.Log?.LogWarning($"Ingot Pallet: could not prepare {name} visual: {e.Message}"); iv.Template = null; }
+                    }
+                    if (iv.Template != null)
+                    {
+                        iv.BasePos = iv.Template.transform.localPosition;
+                        iv.BaseRot = iv.Template.transform.localRotation;
+                        iv.BaseScale = iv.Template.transform.localScale;
+                        lens.Add(iv.Size.x); wids.Add(iv.Size.z); hgts.Add(iv.Size.y);
+                        report.Append($" {name}={iv.Size.x:0.###}x{iv.Size.y:0.###}x{iv.Size.z:0.###}");
+                    }
+                    else report.Append($" {name}=missing");
+                    _ingotVisuals[name] = iv;
+                }
+                if (lens.Count == 0) return false;
+                lens.Sort(); wids.Sort(); hgts.Sort();
+                _ingotLen = lens[lens.Count / 2];
+                _ingotWid = wids[wids.Count / 2];
+                _ingotHgt = hgts[hgts.Count / 2];
+                _ingotsReady = true;
+                Plugin.Log?.LogInfo($"Ingot Pallet: 1:1 vanilla ingot visuals (length x height x width):{report}; layout size {_ingotLen:0.###} x {_ingotHgt:0.###} x {_ingotWid:0.###}; pallet {HalfW * 2f:0.##} x {HalfD * 2f:0.##} m, deck top {DeckTop:0.###} m.");
+                return true;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log?.LogWarning($"Ingot Pallet: vanilla ingot visual setup failed: {e.Message}");
+                return false;
+            }
+        }
+
+        private static GameObject BuildIngotTemplate(GameObject prefab, string name, out Vector3 size)
+        {
+            size = Vector3.zero;
+            var vis = Visuals.MakeVisual(prefab, _ingotTemplateRoot.transform);
+            if (vis == null) return null;
+            vis.name = "sb_ingot_template_" + name;
+            vis.transform.localPosition = Vector3.zero;
+            vis.transform.localRotation = Quaternion.identity;
+            var toRoot = _ingotTemplateRoot.transform.worldToLocalMatrix;
+            if (!Visuals.TryGetLocalBounds(vis, toRoot, out var b0)) { UnityEngine.Object.DestroyImmediate(vis); return null; }
+            // Longest horizontal axis along X, shortest axis up.
+            var sz = b0.size;
+            if (sz.z > sz.x && sz.z >= sz.y) vis.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            else if (sz.y > sz.x && sz.y > sz.z) vis.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+            toRoot = _ingotTemplateRoot.transform.worldToLocalMatrix;
+            if (!Visuals.TryGetLocalBounds(vis, toRoot, out var b)) { UnityEngine.Object.DestroyImmediate(vis); return null; }
+            if (b.size.y > b.size.z * 1.15f)
+            {
+                vis.transform.localRotation = Quaternion.Euler(90f, 0f, 0f) * vis.transform.localRotation;
+                if (!Visuals.TryGetLocalBounds(vis, toRoot, out b)) { UnityEngine.Object.DestroyImmediate(vis); return null; }
+            }
+            // Centre in XZ, bottom at y = 0.
+            vis.transform.localPosition -= new Vector3(b.center.x, b.min.y, b.center.z);
+            if (!Visuals.TryGetLocalBounds(vis, toRoot, out b)) { UnityEngine.Object.DestroyImmediate(vis); return null; }
+            size = b.size;
+            if (size.x < 0.02f) { UnityEngine.Object.DestroyImmediate(vis); return null; }
+            return vis;
+        }
+
+        private static IngotVisual FindIngotVisual(string key)
+        {
+            if (!_ingotsReady || string.IsNullOrEmpty(key)) return null;
+            if (_ingotVisuals.TryGetValue(key, out var iv) && iv.Template != null) return iv;
+            // Style keys from the icon demo ("bronze", "iron") or modded ingots: use the matching vanilla metal, else Iron.
+            string style = MetalOfName(key);
+            foreach (var kv in _ingotVisuals)
+                if (kv.Value.Template != null && MetalOfName(kv.Key) == style) return kv.Value;
+            if (_ingotVisuals.TryGetValue("Iron", out var iron) && iron.Template != null) return iron;
+            foreach (var kv in _ingotVisuals) if (kv.Value.Template != null) return kv.Value;
+            return null;
+        }
+
+        private static void EnsureIngotChild(Transform slot, IngotVisual iv, float scale)
+        {
+            var t = slot.Find(IngotVisPrefix + iv.Name);
+            if (t == null)
+            {
+                var vis = UnityEngine.Object.Instantiate(iv.Template, slot, false);
+                vis.name = IngotVisPrefix + iv.Name;
+                t = vis.transform;
+                SetIngotLayer(t, slot.gameObject.layer);
+            }
+            t.localPosition = iv.BasePos * scale;
+            t.localRotation = iv.BaseRot;
+            t.localScale = iv.BaseScale * scale;
+        }
+
+        private static void SetIngotLayer(Transform t, int layer)
+        {
+            t.gameObject.layer = layer;
+            for (int i = 0; i < t.childCount; i++) SetIngotLayer(t.GetChild(i), layer);
+        }
+
+    }
     public class IngotPalletDisplay : MonoBehaviour
     {
         private static readonly List<IngotPalletDisplay> Live = new List<IngotPalletDisplay>();
@@ -1024,7 +1192,7 @@ namespace SupplyBarrels
             var metals = IngotPallet.Compute(_inventory, out int total);
             int visible = show ? Mathf.Clamp(total, 0, IngotPallet.BarCount) : 0;
             if (metals.Count > visible) metals.RemoveRange(visible, metals.Count - visible);
-            string sig = visible + "|" + total + "|" + scale.ToString("0.###") + "|" + string.Join(",", metals);
+            string sig = visible + "|" + total + "|" + scale.ToString("0.###") + "|" + (IngotPallet.IngotsReady ? "v" : "p") + "|" + string.Join(",", metals);
             if (sig == _signature) return;
             _signature = sig;
             IngotPallet.SetBars(_bars, metals, scale);

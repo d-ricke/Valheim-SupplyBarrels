@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using HarmonyLib;
 using Jotunn.Configs;
 using Jotunn.Entities;
 using Jotunn.Managers;
@@ -235,7 +234,7 @@ namespace SupplyBarrels
             if (def.Wall)
             {
                 piece.m_notOnFloor = true;
-                piece.m_notOnTiltingSurface = false;
+                piece.m_notOnTiltingSurface = false; // piece_chest_wood sets this; with m_notOnFloor it would reject walls too
                 piece.m_noClipping = true;
                 piece.m_noInWater = true;
             }
@@ -291,12 +290,14 @@ namespace SupplyBarrels
                 r.enabled = false;
                 hidden++;
             }
-            int destroyedCols = 0;
+            // Destroy (not just disable) the chest's inherited colliders, before our ColliderName boxes are added,
+            // so ghost-clipping checks cannot hit them.
+            int disabledCols = 0;
             foreach (var c in clone.GetComponentsInChildren<Collider>(true))
             {
                 if (c == null) continue;
                 UnityEngine.Object.DestroyImmediate(c);
-                destroyedCols++;
+                disabledCols++;
             }
             container.m_open = null;
             container.m_closed = null;
@@ -355,7 +356,7 @@ namespace SupplyBarrels
             }
             catch (Exception e) { Plugin.Log?.LogWarning($"{def.DisplayName}: could not set wear type: {e.Message}"); }
 
-            Plugin.Log?.LogInfo($"{def.DisplayName}: hid {hidden} chest renderers, destroyed {destroyedCols} chest colliders; " +
+            Plugin.Log?.LogInfo($"{def.DisplayName}: hid {hidden} chest renderers, removed {disabledCols} chest colliders; " +
                                 $"frame {frameMesh.vertexCount} verts; layer {layer}({LayerMask.LayerToName(layer)}); " +
                                 $"wood {(wood != null && wood.shader != null ? wood.shader.name : "none")}.");
         }
@@ -605,7 +606,32 @@ namespace SupplyBarrels
 
         // ------------------------------------------------------------------ materials & textures
 
-        private static void SetIf2D(Material m, string slot, Texture tex) => MaterialUtil.SetIf2D(m, slot, tex);
+        private static bool Is2DShaderProperty(Material m, string slot)
+        {
+            try
+            {
+                var sh = m.shader;
+                if (sh == null) return true;
+                int n = sh.GetPropertyCount();
+                for (int i = 0; i < n; i++)
+                {
+                    if (sh.GetPropertyName(i) != slot) continue;
+                    if (sh.GetPropertyType(i) != UnityEngine.Rendering.ShaderPropertyType.Texture) return false;
+                    return sh.GetPropertyTextureDimension(i) == UnityEngine.Rendering.TextureDimension.Tex2D;
+                }
+                return true;
+            }
+            catch (Exception) { return true; }
+        }
+
+        private static void SetIf2D(Material m, string slot, Texture tex)
+        {
+            if (!m.HasProperty(slot)) return;
+            if (!Is2DShaderProperty(m, slot)) return;
+            m.SetTexture(slot, tex);
+            m.SetTextureScale(slot, Vector2.one);
+            m.SetTextureOffset(slot, Vector2.zero);
+        }
 
         private static readonly Dictionary<string, Material> _mats = new Dictionary<string, Material>(StringComparer.Ordinal);
 
@@ -807,7 +833,6 @@ namespace SupplyBarrels
             {
                 Live.Remove(this);
                 if (_inventory != null && _handler != null) _inventory.m_onChanged -= _handler;
-                if (_holder != null) DisplayUtil.ClearChildren(_holder);
             }
             catch (Exception) { }
         }
@@ -879,7 +904,16 @@ namespace SupplyBarrels
             return _holder;
         }
 
-        private static void Clear(Transform holder) => DisplayUtil.ClearChildren(holder);
+        private static void Clear(Transform holder)
+        {
+            if (holder == null) return;
+            for (int i = holder.childCount - 1; i >= 0; i--)
+            {
+                var c = holder.GetChild(i);
+                c.gameObject.SetActive(false);
+                UnityEngine.Object.Destroy(c.gameObject);
+            }
+        }
 
         private sealed class Entry
         {
@@ -1245,4 +1279,5 @@ namespace SupplyBarrels
                 Plugin.Log?.LogInfo($"Weapon rack item: prefab={pname} kind={kind} natural.size={b0.size} verts={(havePts ? pts.Count : 0)} {detail}");
         }
     }
+
 }

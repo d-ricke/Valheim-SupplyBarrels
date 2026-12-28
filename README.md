@@ -1,6 +1,6 @@
 # SupplyBarrels
 
-Storage and display pieces for Valheim, built with BepInEx and Jotunn. Version **0.0.17**.
+Storage and display pieces for Valheim, built with BepInEx and Jotunn. Version **0.0.23**.
 
 Pieces appear in the Hammer under four tabs:
 
@@ -115,11 +115,11 @@ Vanilla-style 50-item stacks. They are not containers. Each costs 50 of its item
 | Ingot Pallet | `sb_ingot_pallet` | 2x1 | 6 Wood | Workbench |
 | Egg Crate | `sb_egg_crate` | 4x2 | 10 Wood | Workbench |
 
-The Ingot Pallet accepts metal ingots (`auto`) and shows one bar per stored ingot, up to 50. The Egg Crate accepts eggs (`auto`: Chicken Egg, Asksvin Egg, and other `*egg*` items except Dragon Eggs) and shows a pyramid of up to 50 eggs. `Egg Crate 1:1 Mode` shows one egg per stored egg; turn it off to fill the pyramid by how full the crate is.
+The Ingot Pallet is about one 2x2 wood floor panel and accepts metal ingots (`auto`), showing one vanilla-scale bar per stored ingot, up to 50. The Egg Crate accepts eggs (`auto`: Chicken Egg, Asksvin Egg, and other `*egg*` items except Dragon Eggs) and shows a pyramid of up to 50 eggs. `Egg Crate 1:1 Mode` shows one egg per stored egg; turn it off to fill the pyramid by how full the crate is.
 
 ## Wood Holders
 
-Firewood cradles that store Wood, Fine Wood, Core Wood, Ancient Bark, Yggdrasil Wood and Blackwood, and show logs as they fill.
+Firewood cradles that store Wood, Fine Wood, Core Wood, Ancient Bark, Yggdrasil Wood and Blackwood, and show vanilla-wood logs as they fill. The rack is compact, logs pack tightly with quartered nesting, and the supports sit at 20% and 80% of the cradle. `Show Items On Top` and `Visual Item Scale` apply immediately.
 
 | Holder | Prefab | Slots | Build cost | Station |
 |---|---|---|---|---|
@@ -139,11 +139,13 @@ Firewood cradles that store Wood, Fine Wood, Core Wood, Ancient Bark, Yggdrasil 
 | Standing Weapon Rack | `sb_weapon_rack_standing` | 4x2 | 8 Fine Wood + 6 Wood | Workbench |
 | Wall Arrow Rack | `sb_arrow_quiver_wall` | 1x1 | 2 Bronze Nails + 1 Fine Wood | Workbench |
 
-Weapon racks accept weapons, shields, torches and tools. The Wall Arrow Rack accepts arrows and bolts and shows a bundle of up to 20.
+Weapon racks accept weapons, shields, torches and tools. The Wall Arrow Rack accepts arrows and bolts, shows a bundle of up to 20, and mounts them on a fine-wood backing plank. Wall pieces can be placed on walls.
 
 ## Config
 
 `BepInEx/config/com.daeth.supplybarrels.cfg`. Configuration Manager changes apply immediately, including barrel fills, the Water Barrel surface, Wood Holder logs, and the other display pieces.
+
+Install the mod on the server and on every client. Gameplay settings (allowed items, container sizes, recipes, categories, enabled flags) are server-synced and admin-only on a dedicated server. Cosmetic settings (`Show Items On Top`, `Visual Item Scale`, `Egg Crate 1:1 Mode`) stay client-local. Dedicated servers skip barrel icon rendering and use the item icon.
 
 - `[General]`: `Show Items On Top` (true), `Visual Item Scale` (1), `Free Banquet Table Builds (Testing)` (false).
 - `[Egg Crate]`: `Egg Crate 1:1 Mode` (true).

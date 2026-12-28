@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using HarmonyLib;
 using Jotunn.Configs;
 using Jotunn.Entities;
 using Jotunn.Managers;
@@ -138,7 +137,18 @@ namespace SupplyBarrels
                 piece.m_name = DisplayName;
                 piece.m_description = "A wall shelf for potions and meads.";
                 piece.m_enabled = rt.Enabled.Value;
-                if (!odin) ApplyWallPlacement(piece);
+                if (!odin)
+                {
+                    // Chest fallback: apply the same wall-placement flags as OH_Spice_Shelf.
+                    piece.m_groundPiece = false;
+                    piece.m_groundOnly = false;
+                    piece.m_cultivatedGroundOnly = false;
+                    piece.m_inCeilingOnly = false;
+                    piece.m_notOnFloor = true;
+                    piece.m_notOnTiltingSurface = false;
+                    piece.m_noClipping = true;
+                    piece.m_noInWater = true;
+                }
             }
 
             if (odin)
@@ -171,11 +181,7 @@ namespace SupplyBarrels
                 Plugin.Log?.LogError($"Jotunn refused to add piece {Prefab}.");
                 return false;
             }
-            if (piece != null)
-            {
-                piece.m_craftingStation = null;
-                if (!odin) ApplyWallPlacement(piece);
-            }
+            if (piece != null) piece.m_craftingStation = null;
             rt.PrefabObject = clone;
             Plugin.ApplyPieceSettingsSafe(rt);
 
@@ -189,20 +195,6 @@ namespace SupplyBarrels
         }
 
         private static void Log_Missing() => Plugin.Log?.LogError($"Neither {OdinSpiceShelf} nor piece_chest_wood found; Potion Shelf not registered.");
-
-        /// <summary>Chest fallback has no wall flags of its own; match the Wall Weapon Rack / Wall Arrow Rack.</summary>
-        private static void ApplyWallPlacement(Piece piece)
-        {
-            if (piece == null) return;
-            piece.m_groundPiece = false;
-            piece.m_groundOnly = false;
-            piece.m_cultivatedGroundOnly = false;
-            piece.m_inCeilingOnly = false;
-            piece.m_notOnFloor = true;
-            piece.m_notOnTiltingSurface = false;
-            piece.m_noClipping = true;
-            piece.m_noInWater = true;
-        }
 
         /// <summary>Removes the spice jars and ingredients under New/Closed (and anywhere else by name), then prunes LODGroups.</summary>
         public static int RemoveSpices(GameObject shelf)
@@ -295,7 +287,6 @@ namespace SupplyBarrels
             {
                 Live.Remove(this);
                 if (_inventory != null && _handler != null) _inventory.m_onChanged -= _handler;
-                if (_holder != null) DisplayUtil.ClearChildren(_holder);
             }
             catch (Exception) { }
         }
@@ -355,7 +346,15 @@ namespace SupplyBarrels
             return _holder;
         }
 
-        private void Clear(Transform holder) => DisplayUtil.ClearChildren(holder);
+        private void Clear(Transform holder)
+        {
+            for (int i = holder.childCount - 1; i >= 0; i--)
+            {
+                var c = holder.GetChild(i);
+                c.gameObject.SetActive(false);
+                UnityEngine.Object.Destroy(c.gameObject);
+            }
+        }
 
         private void Refresh()
         {
@@ -437,4 +436,5 @@ namespace SupplyBarrels
             vis.transform.localPosition += new Vector3(x - b.center.x, shelfY - b.min.y, z - b.center.z);
         }
     }
+
 }

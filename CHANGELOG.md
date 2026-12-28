@@ -2,44 +2,47 @@
 
 All notable changes to SupplyBarrels are listed here. Versions follow the `0.0.x` scheme.
 
-## 0.0.17
+## 0.0.23
 
-Quality, performance, packaging and structure pass.
+Reconciles the 0.0.17 quality pass with 0.0.18–0.0.22. Prefab names are unchanged, so existing worlds keep placed pieces and stored items.
 
-### Performance and config
+### Kept from 0.0.18–0.0.22
+- Wall placement for the Wall Arrow Rack, Wall Weapon Rack and Potion Shelf chest fallback, including `m_notOnTiltingSurface = false` and destroyed inherited chest colliders.
+- Multiplayer and dedicated-server readiness: server-synced admin gameplay settings, safe saved-item column load, and skipped icon rendering when there is no graphics device.
+- Fine-wood backing plank on the Wall Arrow Rack.
+- Wood Holder logs and rack matched to vanilla wood, compact rack, tight log packing, 20%/80% supports, and quartered log orientation/nesting.
+- Ingot Pallet scaled to about one 2x2 wood floor panel, with 1:1 vanilla ingot visuals.
+
+### Performance, config and structure from 0.0.17
 - Player inventories are cached as not-ours so pickup, craft and move no longer scan every `Container` on each call. PR #1 filter safety is unchanged: uninitialized and `sb_*` containers are still not cached as foreign, and a restriction error after a barrel is identified still fails closed.
-- Wood Holders honour `Show Items On Top` and `Visual Item Scale`, and refresh immediately when those settings change.
+- Wood Holders, barrel fills and the Water Barrel honour `Show Items On Top` and `Visual Item Scale`, and refresh immediately when those settings change. Wood Holder refresh uses the 0.0.20–0.0.22 log rendering.
 - Egg Crate is excluded from the legacy global `Container Width` / `Container Height` migration so an old 6x2 barrel size cannot overwrite its 4x2 default.
-- Barrel fills and the Water Barrel water surface refresh immediately when `Show Items On Top` or `Visual Item Scale` change.
-- Valharvest is declared as a soft BepInEx dependency. Produce barrels, the Water Barrel and the Egg Crate still skip or fall back when Valharvest prefabs are missing.
-
-### Hammer tabs
-Pieces are split across four Hammer categories:
-- **Supply Barrels**: item barrels and the Water Barrel
-- **Supply Stacks**: hide, fur and leather stacks, Ingot Pallet, Egg Crate
-- **Display Tables**: Banquet Tables and the Stone Round Table
-- **Racks & Holders**: Wood Holders, Weapon Racks, Wall Arrow Rack, Potion Shelf
-
-A one-time migration moves pieces whose Custom Build Category is still `Supply Barrels` onto the new tabs. Custom category names are kept.
-
-### Fixes
-- Wall Arrow Rack and Wall Weapon Rack clear `m_notOnTiltingSurface` inherited from `piece_chest_wood`, so wall placement works with `m_notOnFloor`. Inherited chest colliders are destroyed rather than left disabled. The Potion Shelf chest fallback uses the same wall flags.
-- Live barrel fill rebuild uses the open-top `New` child instead of treating every barrel as open-top whenever OdinsFoodBarrels is loaded.
-- Prefab lookup no longer returns a match that is missing a required `Container`.
-- Water Barrel live refresh applies `Visual Item Scale`.
-- Container lifecycle Harmony patches catch exceptions at the patch boundary.
-
-### Packaging
-- Fresh clones build from public NuGet reference packs. A local Valheim install can still be used through `VALHEIM_INSTALL` or MSBuild properties.
-- GitHub Actions builds the mod and uploads a Thunderstore / r2modman zip.
-
-### Structure
+- Valharvest remains a soft BepInEx dependency.
+- Hammer tabs: **Supply Barrels**, **Supply Stacks**, **Display Tables**, **Racks & Holders**. A one-time migration moves pieces whose Custom Build Category is still `Supply Barrels` onto the new tabs.
 - Shared prefab, station, material and display helpers.
-- One `Container.Awake` / `Container.Load` dispatcher.
+- One `Container.Awake` / `Container.Load` dispatcher, with top-level try/catch on each patch method.
 - `BarrelDef` uses a `PieceKind` enum.
-- Banquet table, weapon rack and Potion Shelf displays destroy rebuilt children immediately.
+- Fresh clones build from public NuGet reference packs. GitHub Actions builds the mod and uploads a Thunderstore / r2modman zip.
 
-Prefab names are unchanged, so existing worlds keep placed pieces and stored items.
+## 0.0.22
+- Wood Holder log quarters face and nest correctly.
+- Ingot Pallet scaled to about one 2x2 wood floor panel, with 1:1 vanilla dropped-ingot visuals.
+
+## 0.0.21
+- Compact Wood Holder rack, tight log packing, and supports at 20% and 80% of the cradle.
+
+## 0.0.20
+- Wood Holder logs and rack matched to vanilla wood.
+
+## 0.0.19
+- Fine-wood backing plank on the Wall Arrow Rack.
+
+## 0.0.18
+- Wall placement fix for the Wall Arrow Rack, Wall Weapon Rack and Potion Shelf chest fallback.
+- Multiplayer and dedicated-server readiness: server-synced admin settings, safe saved-item column load, and skipped icon rendering without a graphics device.
+
+## 0.0.17
+- Quality, performance, packaging and structure pass. Wood Holder sizes, barrel recipes and Banquet Table `auto` behaviour stayed as in 0.0.16.
 
 ## 0.0.16
 - Egg Crate, Ingot Pallet, Wall Arrow Rack, Weapon Racks, Water Barrel and seven Wood Holders.

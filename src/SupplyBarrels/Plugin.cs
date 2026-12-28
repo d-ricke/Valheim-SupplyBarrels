@@ -15,7 +15,7 @@ namespace SupplyBarrels
 {
     internal enum PieceKind
     {
-        Barrel = 0,
+        Barrel,
         PotionShelf,
         MaterialStack,
         BanquetTable,
@@ -35,10 +35,6 @@ namespace SupplyBarrels
         public int ItemAmount;
         public bool FromValharvest;
         public PieceKind Kind;
-        public int DefaultColumns;
-        public int DefaultRows;
-        public string DefaultCosts;
-
         public bool IsPotionShelf => Kind == PieceKind.PotionShelf;
         public bool IsMaterialStack => Kind == PieceKind.MaterialStack;
         public bool IsBanquetTable => Kind == PieceKind.BanquetTable;
@@ -48,8 +44,11 @@ namespace SupplyBarrels
         public bool IsArrowQuiver => Kind == PieceKind.ArrowQuiver;
         public bool IsIngotPallet => Kind == PieceKind.IngotPallet;
         public bool IsEggCrate => Kind == PieceKind.EggCrate;
-        public bool HasCustomGrid => IsBanquetTable || IsWoodHolder || IsIngotPallet || IsEggCrate || IsWeaponRack || IsArrowQuiver;
+        public bool HasCustomGrid => Kind != PieceKind.Barrel && Kind != PieceKind.WaterBarrel;
         public bool SkipLegacySizeMigration => HasCustomGrid;
+        public int DefaultColumns;
+        public int DefaultRows;
+        public string DefaultCosts;
     }
 
     /// <summary>Same names and values as OdinsFoodBarrels' PieceManager "Build Table Category" dropdown.</summary>
@@ -97,19 +96,18 @@ namespace SupplyBarrels
     [BepInDependency(Jotunn.Main.ModGuid)]
     [BepInDependency("com.bepis.bepinex.configurationmanager", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(OdinFoodBarrelsGuid, BepInDependency.DependencyFlags.SoftDependency)]
-    [BepInDependency(ValharvestGuid, BepInDependency.DependencyFlags.SoftDependency)]
-    [NetworkCompatibility(CompatibilityLevel.EveryoneMustHaveMod, VersionStrictness.Minor)]
+    [BepInDependency("com.frenvius.Valharvest", BepInDependency.DependencyFlags.SoftDependency)]
+    [NetworkCompatibility(CompatibilityLevel.EveryoneMustHaveMod, VersionStrictness.Patch)]
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "com.daeth.supplybarrels";
         public const string PluginName = "SupplyBarrels";
-        public const string PluginVersion = "0.0.17";
+        public const string PluginVersion = "0.0.23";
         public const string Category = "Supply Barrels";
         public const string CategoryStacks = "Supply Stacks";
         public const string CategoryTables = "Display Tables";
         public const string CategoryRacks = "Racks & Holders";
         internal const string OdinFoodBarrelsGuid = "gravebear.odinsfoodbarrels";
-        internal const string ValharvestGuid = "com.frenvius.Valharvest";
         internal const string OdinCarrotBarrel = "OH_Carrots";
 
         internal static ManualLogSource Log;
@@ -193,6 +191,7 @@ namespace SupplyBarrels
             ItemManager.OnItemsRegisteredFejd += OnItemsRegisteredFejd;
             // Fallback for any mod items that only appear in ObjectDB inside the game scene.
             ItemManager.OnItemsRegistered += OnItemsRegisteredMain;
+            SynchronizationManager.OnConfigurationSynchronized += OnConfigurationSynchronized;
             Log.LogInfo($"{PluginName} {PluginVersion} loaded");
         }
 
@@ -201,22 +200,29 @@ namespace SupplyBarrels
         ///  - one section per barrel named by its display name, with Build Table Category, Custom Build Category,
         ///    Build Menu Tags, Tools, Crafting Costs (plus our Enabled and Allowed Items);
         ///  - a [Container Sizes] section with "&lt;Barrel&gt; - Columns" (1-8) and "&lt;Barrel&gt; - Rows" (1-20) per barrel.
-        /// Plain BepInEx Config.Bind, no ServerSync (solo profile).
+        /// Plain BepInEx Config.Bind. Gameplay/balance settings are marked IsAdminOnly, so Jotunn's
+        /// SynchronizationManager syncs them from the server to every client (only admins can change them
+        /// on a server). Cosmetic settings (Show Items On Top, Visual Item Scale, Egg Crate 1:1 Mode) stay
+        /// client-local. OnConfigurationSynchronized re-applies the synced values.
         /// </summary>
         private void BindConfig()
         {
             ShowVisualItems = Config.Bind("General", "Show Items On Top", true,
-                new ConfigDescription("Show stored-item visuals on barrels, the Water Barrel, Wood Holders, banquet tables, racks, the Potion Shelf, Ingot Pallet and Egg Crate. Changes apply immediately."));
+                new ConfigDescription("Show a mound of the stored item in the open top of each barrel.", null,
+                    new ConfigurationManagerAttributes { IsAdminOnly = false }));
             EggCrateOneToOne = Config.Bind("Egg Crate", "Egg Crate 1:1 Mode", true,
-                "Egg Crate: on (default) = one egg shown in the pyramid for each egg stored (up to the 50-egg pyramid). Off = the pyramid fills proportionally to how full the crate is.");
+                new ConfigDescription("Egg Crate: on (default) = one egg shown in the pyramid for each egg stored (up to the 50-egg pyramid). Off = the pyramid fills proportionally to how full the crate is.", null,
+                    new ConfigurationManagerAttributes { IsAdminOnly = false }));
             EggCrateOneToOne.SettingChanged += (_, __) => Safe(EggCrateDisplay.RefreshAll, "Egg Crate 1:1 Mode");
 
             VisualScale = Config.Bind("General", "Visual Item Scale", 1f,
-                new ConfigDescription("Multiplier for the size of the items shown on storage pieces. Changes apply immediately.", new AcceptableValueRange<float>(0.2f, 3f)));
+                new ConfigDescription("Multiplier for the size of the items shown in the barrels.", new AcceptableValueRange<float>(0.2f, 3f),
+                    new ConfigurationManagerAttributes { IsAdminOnly = false }));
             ShowVisualItems.SettingChanged += (_, __) => RefreshAllVisuals("Show Items On Top");
             VisualScale.SettingChanged += (_, __) => RefreshAllVisuals("Visual Item Scale");
             FreeBanquetBuilds = Config.Bind("General", "Free Banquet Table Builds (Testing)", false,
-                new ConfigDescription("Testing only: when true, all four Banquet Tables and the Stone Round Table are free to build and need no crafting station, so they are available in the Hammer from the start. Set to false to restore each table's normal Crafting Costs and crafting station (Workbench or Stonecutter)."));
+                new ConfigDescription("Testing only: when true, all four Banquet Tables and the Stone Round Table are free to build and need no crafting station, so they are available in the Hammer from the start. Set to false to restore each table's normal Crafting Costs and crafting station (Workbench or Stonecutter).", null,
+                    new ConfigurationManagerAttributes { IsAdminOnly = true }));
             FreeBanquetBuilds.SettingChanged += (_, __) => Safe(ApplyFreeBanquetBuilds, "Free Banquet Table Builds (Testing)");
 
             // Carry over the old global size settings (Container Width / Container Height) as the default
@@ -237,9 +243,10 @@ namespace SupplyBarrels
 
                 rt.TableCategory = Config.Bind(sec, "Build Table Category", BuildTableCategory.Custom,
                     new ConfigDescription($"Build Category where {sec} is available.", null,
-                        new ConfigurationManagerAttributes { Order = --order, Category = sec }));
+                        new ConfigurationManagerAttributes { Order = --order, Category = sec, IsAdminOnly = true }));
                 rt.CustomCategoryAttributes = new ConfigurationManagerAttributes
                 {
+                    IsAdminOnly = true, // shared by Custom Build Category and Tools
                     Order = --order,
                     Browsable = rt.TableCategory.Value == BuildTableCategory.Custom,
                     Category = sec
@@ -248,17 +255,17 @@ namespace SupplyBarrels
                     new ConfigDescription("", null, rt.CustomCategoryAttributes));
                 rt.MenuTags = Config.Bind(sec, "Build Menu Tags", def.IsMaterialStack ? Piece.UsageTagFlags.Misc : Piece.UsageTagFlags.Storage,
                     new ConfigDescription($"Tags {sec} is listed under in the build menu.", null,
-                        new ConfigurationManagerAttributes { Order = --order, Category = sec }));
+                        new ConfigurationManagerAttributes { Order = --order, Category = sec, IsAdminOnly = true }));
                 rt.Tools = Config.Bind(sec, "Tools", "Hammer",
                     new ConfigDescription($"Comma separated list of tools where {sec} is available.", null, rt.CustomCategoryAttributes));
                 rt.CraftingCosts = Config.Bind(sec, "Crafting Costs", def.DefaultCosts ?? DefaultCraftingCosts,
                     new ConfigDescription($"Item costs to craft {sec}. Format: Item:Amount:Recover, comma separated.", null,
-                        new ConfigurationManagerAttributes { Order = --order, Category = sec }));
+                        new ConfigurationManagerAttributes { Order = --order, Category = sec, IsAdminOnly = true }));
 
                 // SupplyBarrels extras, kept below the OdinsFoodBarrels-style entries.
                 rt.Enabled = Config.Bind(sec, "Enabled", true,
                     new ConfigDescription($"Show the {sec} in the Hammer menu. Already placed pieces keep working when this is off.", null,
-                        new ConfigurationManagerAttributes { Order = --order, Category = sec }));
+                        new ConfigurationManagerAttributes { Order = --order, Category = sec, IsAdminOnly = true }));
                 // Material stacks are not containers: no Allowed Items and no [Container Sizes] entry.
                 if (!def.IsMaterialStack)
                 rt.AllowedItems = Config.Bind(sec, "Allowed Items", def.IsPotionShelf || def.IsBanquetTable || def.IsWeaponRack || def.IsArrowQuiver || def.IsIngotPallet || def.IsEggCrate ? PotionShelf.AutoAllowed : def.Item,
@@ -277,7 +284,7 @@ namespace SupplyBarrels
                         : def.IsPotionShelf
                         ? $"{sec}: comma-separated item prefab names allowed. \"auto\" = all Mead* potions (not MeadBase* fermenter bases) plus BarleyWine; detected at load and written here so it can be edited."
                         : $"Comma-separated item prefab names that may be stored in the {sec}.", null,
-                        new ConfigurationManagerAttributes { Order = --order, Category = sec }));
+                        new ConfigurationManagerAttributes { Order = --order, Category = sec, IsAdminOnly = true }));
 
                 if (rt.AllowedItems != null) rt.AllowedItems.SettingChanged += (_, __) => Safe(() => RefreshAllowed(rt), "Allowed Items");
                 rt.Enabled.SettingChanged += (_, __) => Safe(() => ApplyEnabled(rt), "Enabled");
@@ -297,9 +304,11 @@ namespace SupplyBarrels
                 var rt = BarrelsByPrefab[def.Prefab];
                 string label = def.DisplayName;
                 rt.Columns = Config.Bind("Container Sizes", label + " - Columns", def.HasCustomGrid ? def.DefaultColumns : DefaultColumns,
-                    new ConfigDescription($"Number of columns (slots per row) in the {label} storage.", new AcceptableValueRange<int>(1, 8)));
+                    new ConfigDescription($"Number of columns (slots per row) in the {label} storage.", new AcceptableValueRange<int>(1, 8),
+                        new ConfigurationManagerAttributes { IsAdminOnly = true }));
                 rt.Rows = Config.Bind("Container Sizes", label + " - Rows", def.HasCustomGrid ? def.DefaultRows : DefaultRows,
-                    new ConfigDescription($"Number of rows in the {label} storage.", new AcceptableValueRange<int>(1, 20)));
+                    new ConfigDescription($"Number of rows in the {label} storage.", new AcceptableValueRange<int>(1, 20),
+                        new ConfigurationManagerAttributes { IsAdminOnly = true }));
                 if (!def.SkipLegacySizeMigration && legacyCols.HasValue && !savedKeys.Contains("Container Sizes|" + label + " - Columns")) rt.Columns.Value = legacyCols.Value;
                 if (!def.SkipLegacySizeMigration && legacyRows.HasValue && !savedKeys.Contains("Container Sizes|" + label + " - Rows")) rt.Rows.Value = legacyRows.Value;
                 rt.Columns.SettingChanged += (_, __) => Safe(ContainerSize.UpdateLive, "Columns");
@@ -310,6 +319,30 @@ namespace SupplyBarrels
             MigrateStoneRoundTableSize();
             MigrateStoneRoundTableCosts();
             MigrateBuildCategories();
+        }
+
+        /// <summary>
+        /// One-time move of pieces whose Custom Build Category is still the old single "Supply Barrels" tab
+        /// onto the 0.0.17 Hammer tabs. Custom category names chosen by the player are kept.
+        /// </summary>
+        private void MigrateBuildCategories()
+        {
+            try
+            {
+                var done = Config.Bind("General", "Build Category Layout Version", 1,
+                    new ConfigDescription("Internal: tracks the one-time Hammer tab split. Leave as is.", null,
+                        new ConfigurationManagerAttributes { Browsable = false }));
+                if (done.Value >= 2) return;
+                foreach (var rt in BarrelsByPrefab.Values.Concat(MaterialStacks.StacksByPrefab.Values))
+                {
+                    if (rt?.CustomCategory == null || rt.Def == null) continue;
+                    if (rt.CustomCategory.Value != Category) continue;
+                    string next = CategoryOf(rt.Def);
+                    if (next != Category) rt.CustomCategory.Value = next;
+                }
+                done.Value = 2;
+            }
+            catch (Exception e) { Log?.LogWarning($"SupplyBarrels: build-category migration failed: {e.Message}"); }
         }
 
         internal static string CategoryOf(BarrelDef def)
@@ -323,10 +356,10 @@ namespace SupplyBarrels
                     return CategoryStacks;
                 case PieceKind.BanquetTable:
                     return CategoryTables;
-                case PieceKind.PotionShelf:
                 case PieceKind.WoodHolder:
                 case PieceKind.WeaponRack:
                 case PieceKind.ArrowQuiver:
+                case PieceKind.PotionShelf:
                     return CategoryRacks;
                 default:
                     return Category;
@@ -421,32 +454,6 @@ namespace SupplyBarrels
             catch (Exception e) { Log?.LogWarning($"SupplyBarrels: Stone Round Table size update skipped: {e.Message}"); }
         }
 
-        /// <summary>
-        /// One-time move of pieces whose Custom Build Category is still the old single "Supply Barrels" tab
-        /// onto the 0.0.17 Hammer tabs. Custom category names chosen by the player are kept.
-        /// </summary>
-        private void MigrateBuildCategories()
-        {
-            try
-            {
-                var done = Config.Bind("General", "Build Category Version", 1,
-                    new ConfigDescription("Internal: tracks the one-time Hammer tab split. Leave as is.", null,
-                        new ConfigurationManagerAttributes { Browsable = false }));
-                if (done.Value >= 2) return;
-                foreach (var rt in BarrelsByPrefab.Values.Concat(MaterialStacks.StacksByPrefab.Values))
-                {
-                    if (rt?.CustomCategory == null || rt.Def == null) continue;
-                    string next = CategoryOf(rt.Def);
-                    if ((rt.CustomCategory.Value ?? "") == Category && next != Category)
-                    {
-                        rt.CustomCategory.Value = next;
-                    }
-                }
-                done.Value = 2;
-            }
-            catch (Exception e) { Log?.LogWarning($"SupplyBarrels: build category update skipped: {e.Message}"); }
-        }
-
         private static void Safe(Action action, string what)
         {
             try { action(); }
@@ -508,6 +515,39 @@ namespace SupplyBarrels
             return set;
         }
 
+        private void OnDestroy()
+        {
+            try { SynchronizationManager.OnConfigurationSynchronized -= OnConfigurationSynchronized; } catch (Exception) { }
+        }
+
+        /// <summary>
+        /// Jotunn applied server-synced (IsAdminOnly) config values, or restored local defaults after leaving a server.
+        /// SettingChanged normally fires for each changed entry; re-apply everything here as well so enabled flags,
+        /// recipes, categories, tools, allowed items and container sizes match the synced values.
+        /// </summary>
+        private void OnConfigurationSynchronized(object sender, ConfigurationSynchronizationEventArgs e)
+        {
+            try
+            {
+                var guids = e?.UpdatedPluginGUIDs;
+                if (guids != null && guids.Count > 0 && !guids.Contains(PluginGuid)) return;
+
+                foreach (var rt in BarrelsByPrefab.Values.Concat(MaterialStacks.StacksByPrefab.Values).Distinct())
+                {
+                    var r = rt;
+                    Safe(() => ApplyPieceSettings(r), "synced piece settings");
+                    if (!r.Def.IsMaterialStack) Safe(() => RefreshAllowed(r), "synced Allowed Items");
+                }
+                Safe(ApplyFreeBanquetBuilds, "synced Free Banquet Table Builds (Testing)");
+                Safe(ContainerSize.UpdateLive, "synced Container Sizes");
+                Log?.LogInfo($"SupplyBarrels: server-synced configuration applied (initial: {e?.InitialSynchronization}).");
+            }
+            catch (Exception ex)
+            {
+                Log?.LogError($"SupplyBarrels: applying synced configuration failed: {ex}");
+            }
+        }
+
         internal static int ColumnsOf(BarrelRuntime rt) => Mathf.Clamp(rt?.Columns?.Value ?? DefaultColumns, 1, 8);
         internal static int RowsOf(BarrelRuntime rt) => Mathf.Clamp(rt?.Rows?.Value ?? DefaultRows, 1, 20);
 
@@ -558,7 +598,7 @@ namespace SupplyBarrels
             var cat = rt.TableCategory.Value;
             if (cat == BuildTableCategory.Custom)
             {
-                string name = string.IsNullOrWhiteSpace(rt.CustomCategory.Value) ? Category : rt.CustomCategory.Value.Trim();
+                string name = string.IsNullOrWhiteSpace(rt.CustomCategory.Value) ? CategoryOf(rt.Def) : rt.CustomCategory.Value.Trim();
                 piece.m_category = PieceManager.Instance.AddPieceCategory(name);
             }
             else
@@ -760,7 +800,7 @@ namespace SupplyBarrels
             int made = 0;
             foreach (var def in Definitions)
             {
-                if (def.IsPotionShelf || def.IsWaterBarrel || def.IsWoodHolder || def.IsWeaponRack || def.IsArrowQuiver || def.IsIngotPallet || def.IsEggCrate) continue;
+                if (def.Kind != PieceKind.Barrel) continue;
                 if (_registeredPrefabs.Contains(def.Prefab)) continue;
                 var rt = BarrelsByPrefab[def.Prefab];
                 GameObject itemPrefab = FindItemPrefab(def.Item);
@@ -1015,7 +1055,7 @@ namespace SupplyBarrels
                 Icon = icon,
                 Enabled = rt.Enabled.Value,
             };
-            // Every barrel costs 15 Bronze Nails + 6 Fine Wood, fully refunded on removal.
+            // Every barrel costs 15 Bronze Nails + 6 Fine Wood (set Dec 23, 2026), fully refunded on removal.
             cfg.CraftingStation = CraftingStations.Workbench; // piece_workbench
             cfg.AddRequirement("BronzeNails", 15, true);
             cfg.AddRequirement("FineWood", 6, true);

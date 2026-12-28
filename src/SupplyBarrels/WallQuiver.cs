@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using HarmonyLib;
 using Jotunn.Configs;
 using Jotunn.Entities;
 using Jotunn.Managers;
@@ -9,8 +8,10 @@ using UnityEngine;
 namespace SupplyBarrels
 {
     /// <summary>
-    /// Wall Arrow Rack (sb_arrow_quiver_wall): a compact horizontal wall rack. Two carved, notched fine-wood wall hooks,
-    /// each a small fine-wood wall block pinned to the wall (z = 0) by one visible hammered bronze nail head, with an
+    /// Wall Arrow Rack (sb_arrow_quiver_wall): a compact horizontal wall rack on a fine-wood backing plank (5% longer than
+    /// the arrow bundle, 5% taller than the hooks and arrows, thickness 5% of its length) flush against the wall (z = 0).
+    /// Two carved, notched fine-wood wall hooks,
+    /// each a small fine-wood wall block pinned to the plank by one visible hammered bronze nail head, with an
     /// upward-curving cradle arm projecting toward local -Z (the room side). The hooks are ~0.36 m apart along X.
     /// A horizontal bundle of up to 20 arrows/bolts lies along X across the two hooks, arrowheads on -X, shafts across
     /// the middle and 3-vane fletching on +X, so nearly the whole bundle is openly visible. The bundle grows from
@@ -33,7 +34,19 @@ namespace SupplyBarrels
 
         // Footprint (root space, metres): ~0.76 wide (X, bundle length) x ~0.15 deep (Z) x ~0.17 tall (Y).
         public const float HookX = 0.18f;          // hooks at x = -0.18 and +0.18 (0.36 m apart)
-        public const float BundleZ = -0.088f;     // bundle axis depth
+        public const float BundleZ = -0.088f - PlankDepth; // bundle axis depth, shifted forward onto the backing plank
+
+        // Fine-wood backing plank, flush against the wall (z 0 .. -PlankDepth), hooks and bundle mounted on its front face.
+        // Measured spans of the hooks + arrow bundle (root space, before the plank shift):
+        //   X: arrow bundle -0.3802 .. +0.3801 = 0.7603 m (wider than the hooks, -0.211 .. +0.211)
+        //   Y: hooks + arrows 0.0115 .. 0.1600 = 0.1485 m
+        public const float ArrowSpanX = 0.7603f;
+        public const float ContentMinY = 0.0115f;
+        public const float ContentMaxY = 0.1600f;
+        public const float PlankWidth = ArrowSpanX * 1.05f;                        // ~0.7983 m, 5% longer than the arrows
+        public const float PlankHeight = (ContentMaxY - ContentMinY) * 1.05f;       // ~0.1559 m, 5% taller than hooks + arrows
+        public const float PlankDepth = PlankWidth * 0.05f;                         // ~0.0399 m, 5% of the plank length
+        public const float PlankCenterY = (ContentMinY + ContentMaxY) * 0.5f;       // ~0.0858 m, centred on the hooks + arrows
         public const float BundleBottomY = 0.062f;
         public const float ArrowHalfLen = 0.375f; // arrow: 0.75 m tip to nock
         public const float BoltHalfLen = 0.295f;  // bolt: 0.59 m, stouter
@@ -145,7 +158,7 @@ namespace SupplyBarrels
             piece.m_cultivatedGroundOnly = false;
             piece.m_inCeilingOnly = false;
             piece.m_notOnFloor = true;
-            piece.m_notOnTiltingSurface = false;
+            piece.m_notOnTiltingSurface = false; // piece_chest_wood sets this; with m_notOnFloor it would reject walls too
             piece.m_noClipping = true;
             piece.m_noInWater = true;
         }
@@ -291,12 +304,14 @@ namespace SupplyBarrels
                 r.enabled = false;
                 hidden++;
             }
-            int destroyedCols = 0;
+            // Destroy (not just disable) the chest's inherited colliders, before our ColliderName boxes are added,
+            // so ghost-clipping checks cannot hit them.
+            int disabledCols = 0;
             foreach (var c in clone.GetComponentsInChildren<Collider>(true))
             {
                 if (c == null) continue;
                 UnityEngine.Object.DestroyImmediate(c);
-                destroyedCols++;
+                disabledCols++;
             }
             // Remove snap points inherited from the chest so only our four remain.
             int removedSnaps = 0;
@@ -335,8 +350,10 @@ namespace SupplyBarrels
             cols.transform.SetParent(root, false);
             cols.layer = layer;
             try { cols.tag = tag; } catch (Exception) { }
+            // Backing plank: z 0 (wall) .. -PlankDepth.
+            AddBox(cols, new Vector3(0f, PlankCenterY, -PlankDepth * 0.5f), new Vector3(PlankWidth, PlankHeight, PlankDepth));
             foreach (float hx in new[] { -HookX, HookX })
-                AddBox(cols, new Vector3(hx, 0.075f, -0.072f), new Vector3(0.06f, 0.15f, 0.144f));
+                AddBox(cols, new Vector3(hx, 0.075f, -0.072f - PlankDepth), new Vector3(0.06f, 0.15f, 0.144f));
             AddBox(cols, new Vector3(0f, 0.085f, BundleZ), new Vector3(0.50f, 0.07f, 0.07f));   // bundle between the hooks
 
             // Bundle: 20 pre-placed arrows (+ a bolt variant each), all hidden on the prefab (empty placement ghost).
@@ -379,7 +396,7 @@ namespace SupplyBarrels
             }
             catch (Exception e) { Plugin.Log?.LogWarning($"{DisplayName}: could not set wear type: {e.Message}"); }
 
-            Plugin.Log?.LogInfo($"{DisplayName}: hid {hidden} chest renderers, destroyed {destroyedCols} chest colliders, removed {removedSnaps} inherited snap points; " +
+            Plugin.Log?.LogInfo($"{DisplayName}: hid {hidden} chest renderers, removed {disabledCols} chest colliders, removed {removedSnaps} inherited snap points; " +
                                 $"frame {frameMesh.vertexCount} verts, {layout.Count} arrows + {layout.Count} bolts; layer {layer}({LayerMask.LayerToName(layer)}); " +
                                 $"wood {(fineWood != null && fineWood.shader != null ? fineWood.shader.name : "none")}.");
         }
@@ -649,18 +666,25 @@ namespace SupplyBarrels
             }
         }
 
-        /// <summary>Two fine-wood wall blocks with bronze nail heads and upward-curving notched cradle hooks.</summary>
+        /// <summary>
+        /// Fine-wood backing plank against the wall, plus two fine-wood wall blocks with bronze nail heads and
+        /// upward-curving notched cradle hooks mounted on the plank's front face (shifted forward by PlankDepth).
+        /// </summary>
         private static Mesh BuildFrameMesh()
         {
             var mb = new MB();
+            // Backing plank: chamfered fine-wood board, z 0 (wall) .. -PlankDepth. Front/back UVs run along X (wood grain).
+            AddBeam(mb, 0, new Vector3(-PlankWidth * 0.5f, PlankCenterY, -PlankDepth * 0.5f),
+                    new Vector3(PlankWidth * 0.5f, PlankCenterY, -PlankDepth * 0.5f), PlankHeight, PlankDepth, Vector3.up, 0.25f);
+            const float fz = -PlankDepth; // hooks sit on the front face of the plank
             foreach (float hx in new[] { -HookX, HookX })
             {
                 // Wall block: carved fine-wood block against the wall (z -0.03..0), slightly tapered top.
-                AddBeam(mb, 0, new Vector3(hx, 0.012f, -0.015f), new Vector3(hx, 0.150f, -0.015f), 0.056f, 0.030f, Vector3.right, 0.22f);
+                AddBeam(mb, 0, new Vector3(hx, 0.012f, -0.015f + fz), new Vector3(hx, 0.150f, -0.015f + fz), 0.056f, 0.030f, Vector3.right, 0.22f);
                 // Small carved cap on top of the block.
-                AddBeam(mb, 0, new Vector3(hx, 0.146f, -0.017f), new Vector3(hx, 0.160f, -0.017f), 0.062f, 0.034f, Vector3.right, 0.3f);
+                AddBeam(mb, 0, new Vector3(hx, 0.146f, -0.017f + fz), new Vector3(hx, 0.160f, -0.017f + fz), 0.062f, 0.034f, Vector3.right, 0.3f);
                 // Bronze nail head pinning the block to the wall, above the cradle arm.
-                AddNailHead(mb, 1, new Vector3(hx, 0.118f, -0.030f), 0.0125f);
+                AddNailHead(mb, 1, new Vector3(hx, 0.118f, -0.030f + fz), 0.0125f);
 
                 // Cradle arm: out from the block toward -Z, dipping slightly, then curving up to a hooked lip.
                 Vector2[] path =
@@ -670,14 +694,14 @@ namespace SupplyBarrels
                 };
                 for (int k = 0; k < path.Length - 1; k++)
                 {
-                    var a = new Vector3(hx, path[k].y, path[k].x);
-                    var b = new Vector3(hx, path[k + 1].y, path[k + 1].x);
+                    var a = new Vector3(hx, path[k].y, path[k].x + fz);
+                    var b = new Vector3(hx, path[k + 1].y, path[k + 1].x + fz);
                     AddBeam(mb, 0, a, b, 0.034f, 0.020f, Vector3.right, 0.3f);
                 }
                 // Carved knob on the hook tip.
-                AddBeam(mb, 0, new Vector3(hx, 0.094f, -0.142f), new Vector3(hx, 0.106f, -0.143f), 0.038f, 0.022f, Vector3.right, 0.35f);
+                AddBeam(mb, 0, new Vector3(hx, 0.094f, -0.142f + fz), new Vector3(hx, 0.106f, -0.143f + fz), 0.038f, 0.022f, Vector3.right, 0.35f);
                 // Small carved brace under the arm where it leaves the block.
-                AddBeam(mb, 0, new Vector3(hx, 0.018f, -0.026f), new Vector3(hx, 0.040f, -0.056f), 0.026f, 0.016f, Vector3.right, 0.3f);
+                AddBeam(mb, 0, new Vector3(hx, 0.018f, -0.026f + fz), new Vector3(hx, 0.040f, -0.056f + fz), 0.026f, 0.016f, Vector3.right, 0.3f);
             }
             return mb.Build("sb_arrow_rack_frame", 2);
         }
@@ -773,7 +797,15 @@ namespace SupplyBarrels
 
         // ------------------------------------------------------------------ materials & textures
 
-        private static void SetIf2D(Material m, string slot, Texture tex) => MaterialUtil.SetIf2D(m, slot, tex);
+        private static bool Is2DShaderProperty(Material m, string slot)
+        {
+            try { return m.HasProperty(slot); } catch (Exception) { return false; }
+        }
+
+        private static void SetIf2D(Material m, string slot, Texture tex)
+        {
+            if (Is2DShaderProperty(m, slot)) m.SetTexture(slot, tex);
+        }
 
         private static readonly Dictionary<string, Material> _mats = new Dictionary<string, Material>(StringComparer.Ordinal);
 
@@ -1053,4 +1085,5 @@ namespace SupplyBarrels
             WallQuiver.SetBundle(_bundle, count, b2, look2, scale);
         }
     }
+
 }
