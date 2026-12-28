@@ -33,10 +33,11 @@ namespace SupplyBarrels
 
         private static Material _surfaceMat;
         private static string _surfaceSource;
+        private static bool _builtLarge = true;
 
         public static BarrelDef MakeDef() => new BarrelDef
         {
-            Prefab = Prefab, DisplayName = DisplayName, Item = WaterItem, ItemAmount = 0, IsWaterBarrel = true,
+            Prefab = Prefab, DisplayName = DisplayName, Item = WaterItem, ItemAmount = 0, Kind = PieceKind.WaterBarrel,
         };
 
         // ------------------------------------------------------------ registration
@@ -127,7 +128,7 @@ namespace SupplyBarrels
                 Name = DisplayName,
                 Description = piece != null ? piece.m_description : "",
                 PieceTable = PieceTables.Hammer,
-                Category = Plugin.Category,
+                Category = Plugin.CategoryOf(rt.Def),
                 Icon = icon,
                 Enabled = rt.Enabled.Value,
             };
@@ -145,11 +146,53 @@ namespace SupplyBarrels
             Plugin.ApplyPieceSettingsSafe(rt);
             if (inMainScene)
             {
-                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.Category); }
+                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.CategoryOf(rt.Def)); }
                 catch (Exception e) { Plugin.Log.LogWarning($"Late PieceTable registration note for {Prefab}: {e.Message}"); }
             }
             Plugin.Log.LogInfo($"SupplyBarrels: {DisplayName} built from {basePrefab.name}{(large ? " (larger barrel)" : " (fallback, scaled)")}, removed {removed} fill objects.");
+            _builtLarge = large;
             return true;
+        }
+
+        /// <summary>Shows or hides the water surface on the prefab and placed Water Barrels after a visual config change.</summary>
+        public static void RefreshLive()
+        {
+            bool show = Plugin.ShowVisualItems == null || Plugin.ShowVisualItems.Value;
+            if (Plugin.BarrelsByPrefab.TryGetValue(Prefab, out var rt) && rt.PrefabObject != null)
+                ApplyVisual(rt.PrefabObject, show);
+            try
+            {
+                foreach (var c in Resources.FindObjectsOfTypeAll<Container>())
+                {
+                    if (c == null || !c.gameObject.scene.IsValid()) continue;
+                    var found = BarrelLookup.ForContainer(c);
+                    if (found?.Def == null || found.Def.Prefab != Prefab) continue;
+                    ApplyVisual(c.gameObject, show);
+                }
+            }
+            catch (Exception e) { Plugin.Log?.LogWarning($"SupplyBarrels: Water Barrel visual refresh failed: {e.Message}"); }
+        }
+
+        private static void ApplyVisual(GameObject barrel, bool show)
+        {
+            if (barrel == null) return;
+            var holder = barrel.transform.Find(HolderName);
+            if (!show)
+            {
+                if (holder != null) holder.gameObject.SetActive(false);
+                return;
+            }
+            if (holder == null)
+            {
+                try { AddWaterSurface(barrel, _builtLarge); }
+                catch (Exception e) { Plugin.Log?.LogWarning($"Could not add the water surface to {DisplayName}: {e.Message}"); }
+                holder = barrel.transform.Find(HolderName);
+            }
+            if (holder == null) return;
+            holder.gameObject.SetActive(true);
+            float scale = Plugin.VisualScale != null ? Mathf.Clamp(Plugin.VisualScale.Value, 0.2f, 3f) : 1f;
+            var surface = holder.Find(SurfaceName);
+            if (surface != null) surface.localScale = new Vector3(scale, 1f, scale);
         }
 
         // ------------------------------------------------------------ clearing the cloudberries
@@ -258,6 +301,8 @@ namespace SupplyBarrels
             surf.layer = barrel.layer;
             surf.transform.localPosition = new Vector3(center.x, waterY, center.z);
             surf.AddComponent<MeshFilter>().sharedMesh = MakeDisc(radius, 48);
+            float scale = Plugin.VisualScale != null ? Mathf.Clamp(Plugin.VisualScale.Value, 0.2f, 3f) : 1f;
+            surf.transform.localScale = new Vector3(scale, 1f, scale);
             var mr = surf.AddComponent<MeshRenderer>();
             mr.sharedMaterial = mat;
             mr.shadowCastingMode = ShadowCastingMode.Off;

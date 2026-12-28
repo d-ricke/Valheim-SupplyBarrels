@@ -4,7 +4,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>SupplyBarrels</AssemblyName>
     <RootNamespace>SupplyBarrels</RootNamespace>
-    <Version>0.0.22</Version>
+    <Version>0.0.23</Version>
     <Authors>daeth</Authors>
     <Company>daeth</Company>
     <Copyright>daeth</Copyright>
@@ -14,20 +14,36 @@
     <DebugType>none</DebugType>
     <Deterministic>true</Deterministic>
     <RestoreSources>https://api.nuget.org/v3/index.json</RestoreSources>
+    <!-- Optional local game install. When set, compile against those DLLs instead of the NuGet reference packs. -->
+    <ValheimManaged Condition="'$(ValheimManaged)' == '' AND '$(VALHEIM_INSTALL)' != '' AND Exists('$(VALHEIM_INSTALL)/valheim_Data/Managed/assembly_valheim.dll')">$(VALHEIM_INSTALL)/valheim_Data/Managed</ValheimManaged>
+    <ValheimManaged Condition="'$(ValheimManaged)' == '' AND '$(VALHEIM_INSTALL)' != '' AND Exists('$(VALHEIM_INSTALL)/Valheim_Data/Managed/assembly_valheim.dll')">$(VALHEIM_INSTALL)/Valheim_Data/Managed</ValheimManaged>
+    <BepInExCore Condition="'$(BepInExCore)' == '' AND '$(VALHEIM_INSTALL)' != '' AND Exists('$(VALHEIM_INSTALL)/BepInEx/core/BepInEx.dll')">$(VALHEIM_INSTALL)/BepInEx/core</BepInExCore>
+    <JotunnDll Condition="'$(JotunnDll)' == '' AND '$(VALHEIM_INSTALL)' != '' AND Exists('$(VALHEIM_INSTALL)/BepInEx/plugins/Jotunn.dll')">$(VALHEIM_INSTALL)/BepInEx/plugins/Jotunn.dll</JotunnDll>
+    <UseLocalValheim Condition="'$(ValheimManaged)' != '' AND Exists('$(ValheimManaged)/assembly_valheim.dll') AND '$(BepInExCore)' != '' AND Exists('$(BepInExCore)/BepInEx.dll')">true</UseLocalValheim>
   </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
-  <ItemGroup>
-    <Reference Include="BepInEx"><HintPath>../../refs/bepinex/BepInExPack_Valheim/BepInEx/core/BepInEx.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="0Harmony"><HintPath>../../refs/bepinex/BepInExPack_Valheim/BepInEx/core/0Harmony.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Jotunn"><HintPath>../../refs/jotunn/plugins/Jotunn.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="assembly_valheim"><HintPath>../../refs/valheim10/assembly_valheim.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="assembly_utils"><HintPath>../../refs/cnrefs/lib/net46/assembly_utils.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine"><HintPath>../../refs/cnrefs/lib/net46/UnityEngine.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.CoreModule"><HintPath>../../refs/cnrefs/lib/net46/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="assembly_guiutils"><HintPath>../../refs/cnrefs/lib/net46/assembly_guiutils.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.AssetBundleModule"><HintPath>../../refs/cnrefs/lib/net46/UnityEngine.AssetBundleModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.PhysicsModule"><HintPath>../../refs/cnrefs/lib/net46/UnityEngine.PhysicsModule.dll</HintPath><Private>false</Private></Reference>
+
+  <!-- Fresh-clone / CI path: public NuGet reference packs, no local Valheim install required. -->
+  <ItemGroup Condition="'$(UseLocalValheim)' != 'true'">
+    <PackageReference Include="JotunnLib" Version="2.30.3" PrivateAssets="all" />
+    <PackageReference Include="Pfhoenix.Valheim.ModProjectReferences" Version="1.0.26" PrivateAssets="all" GeneratePathProperty="true" />
+  </ItemGroup>
+
+  <!-- Local Valheim + BepInEx install (optional). Publicized copies are used when present. -->
+  <ItemGroup Condition="'$(UseLocalValheim)' == 'true'">
+    <Reference Include="BepInEx"><HintPath>$(BepInExCore)/BepInEx.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(BepInExCore)/0Harmony.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Jotunn" Condition="'$(JotunnDll)' != ''"><HintPath>$(JotunnDll)</HintPath><Private>false</Private></Reference>
+    <Reference Include="assembly_valheim"><HintPath>$(ValheimManaged)/publicized_assemblies/assembly_valheim_publicized.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="assembly_valheim" Condition="!Exists('$(ValheimManaged)/publicized_assemblies/assembly_valheim_publicized.dll')"><HintPath>$(ValheimManaged)/assembly_valheim.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="assembly_utils"><HintPath>$(ValheimManaged)/assembly_utils.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="assembly_guiutils"><HintPath>$(ValheimManaged)/assembly_guiutils.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine"><HintPath>$(ValheimManaged)/UnityEngine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(ValheimManaged)/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.AssetBundleModule"><HintPath>$(ValheimManaged)/UnityEngine.AssetBundleModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.PhysicsModule"><HintPath>$(ValheimManaged)/UnityEngine.PhysicsModule.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 </Project>

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using HarmonyLib;
 using Jotunn.Configs;
 using Jotunn.Entities;
 using Jotunn.Managers;
@@ -104,22 +103,7 @@ namespace SupplyBarrels
 
         // ---- prefab ----
 
-        private static GameObject FindPrefabAsset(string name)
-        {
-            var go = PrefabManager.Instance.GetPrefab(name);
-            if (go != null) return go;
-            try
-            {
-                foreach (var c in Resources.FindObjectsOfTypeAll<GameObject>())
-                {
-                    if (c == null || c.name != name || c.scene.IsValid()) continue;
-                    if (c.GetComponent<Container>() == null || c.GetComponent<Piece>() == null) continue;
-                    return c;
-                }
-            }
-            catch (Exception e) { Plugin.Log?.LogWarning($"SupplyBarrels: search for {name} failed: {e.Message}"); }
-            return null;
-        }
+        private static GameObject FindPrefabAsset(string name) => PrefabUtil.FindPrefabAsset(name, true, true);
 
         public static bool Register(BarrelRuntime rt, bool inMainScene)
         {
@@ -185,7 +169,7 @@ namespace SupplyBarrels
                 Name = DisplayName,
                 Description = piece != null ? piece.m_description : "",
                 PieceTable = PieceTables.Hammer,
-                Category = Plugin.Category,
+                Category = Plugin.CategoryOf(rt.Def),
                 Icon = piece != null ? piece.m_icon : null,
                 Enabled = rt.Enabled.Value,
             };
@@ -203,7 +187,7 @@ namespace SupplyBarrels
 
             if (inMainScene)
             {
-                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.Category); }
+                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.CategoryOf(rt.Def)); }
                 catch (Exception e) { Plugin.Log?.LogWarning($"Late PieceTable registration note for {Prefab}: {e.Message}"); }
             }
             Plugin.Log?.LogInfo($"Potion Shelf registered (base: {baseName}).");
@@ -453,31 +437,4 @@ namespace SupplyBarrels
         }
     }
 
-    [HarmonyPatch(typeof(Container), "Awake")]
-    internal static class PotionShelf_Container_Awake
-    {
-        private static void Postfix(Container __instance)
-        {
-            try
-            {
-                var d = __instance != null ? __instance.GetComponent<PotionShelfDisplay>() : null;
-                if (d != null) d.RefreshFromLoad();
-            }
-            catch (Exception e) { Plugin.Log?.LogError($"Potion Shelf Container.Awake postfix failed (ignored): {e}"); }
-        }
-    }
-
-    [HarmonyPatch(typeof(Container), "Load")] // private bool Container.Load() in Valheim 1.0
-    internal static class PotionShelf_Container_Load
-    {
-        private static void Postfix(Container __instance)
-        {
-            try
-            {
-                var d = __instance != null ? __instance.GetComponent<PotionShelfDisplay>() : null;
-                if (d != null) d.RefreshFromLoad();
-            }
-            catch (Exception e) { Plugin.Log?.LogError($"Potion Shelf Container.Load postfix failed (ignored): {e}"); }
-        }
-    }
 }

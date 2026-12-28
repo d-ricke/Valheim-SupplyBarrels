@@ -204,47 +204,45 @@ namespace SupplyBarrels
             catch (Exception) { }
         }
 
-        [HarmonyPatch(typeof(Container), "Awake")] // Container.Awake is private in Valheim 1.0
-        private static class Container_Awake
+        /// <summary>Container.Awake is private in Valheim 1.0. Called from ContainerLifecycle.</summary>
+        internal static void ApplyAwakePrefix(Container instance)
         {
-            private static void Prefix(Container __instance)
+            try
             {
-                try
+                var rt = BarrelLookup.ForContainer(instance);
+                if (rt == null) return;
+                instance.m_width = WidthOf(rt);
+                instance.m_height = HeightOf(rt);
+                instance.m_name = rt.Def.DisplayName;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log?.LogError($"SupplyBarrels: Container.Awake prefix failed (ignored): {e}");
+            }
+        }
+
+        /// <summary>Called from ContainerLifecycle after the original Container.Awake.</summary>
+        internal static void ApplyAwakePostfix(Container instance)
+        {
+            try
+            {
+                var rt = BarrelLookup.ForContainer(instance);
+                if (rt == null) return;
+                var inv = instance.GetInventory();
+                if (inv == null) return;
+                BarrelLookup.Register(inv, rt);
+                int w = WidthOf(rt), h = HeightOf(rt);
+                FitSaved(instance, ref w, ref h);
+                if (w != inv.GetWidth() || h != inv.GetHeight())
                 {
-                    var rt = BarrelLookup.ForContainer(__instance);
-                    if (rt == null) return;
-                    __instance.m_width = WidthOf(rt);
-                    __instance.m_height = HeightOf(rt);
-                    __instance.m_name = rt.Def.DisplayName;
-                }
-                catch (Exception e)
-                {
-                    Plugin.Log?.LogError($"SupplyBarrels: Container.Awake prefix failed (ignored): {e}");
+                    instance.m_width = w;
+                    instance.m_height = h;
+                    InvFields.SetSize(inv, w, h);
                 }
             }
-
-            private static void Postfix(Container __instance)
+            catch (Exception e)
             {
-                try
-                {
-                    var rt = BarrelLookup.ForContainer(__instance);
-                    if (rt == null) return;
-                    var inv = __instance.GetInventory();
-                    if (inv == null) return;
-                    BarrelLookup.Register(inv, rt);
-                    int w = WidthOf(rt), h = HeightOf(rt);
-                    FitSaved(__instance, ref w, ref h);
-                    if (w != inv.GetWidth() || h != inv.GetHeight())
-                    {
-                        __instance.m_width = w;
-                        __instance.m_height = h;
-                        InvFields.SetSize(inv, w, h);
-                    }
-                }
-                catch (Exception e)
-                {
-                    Plugin.Log?.LogError($"SupplyBarrels: Container.Awake postfix failed (ignored): {e}");
-                }
+                Plugin.Log?.LogError($"SupplyBarrels: Container.Awake postfix failed (ignored): {e}");
             }
         }
     }

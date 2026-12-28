@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using HarmonyLib;
 using Jotunn.Configs;
 using Jotunn.Entities;
 using Jotunn.Managers;
@@ -54,7 +53,7 @@ namespace SupplyBarrels
         public static BarrelDef MakeDef() => new BarrelDef
         {
             Prefab = Prefab, DisplayName = DisplayName, Item = AutoAllowed, ItemAmount = 0,
-            IsEggCrate = true, DefaultCosts = Costs, DefaultColumns = 4, DefaultRows = 2,
+            Kind = PieceKind.EggCrate, DefaultCosts = Costs, DefaultColumns = 4, DefaultRows = 2,
         };
 
         public static bool IsCrate(BarrelRuntime rt) => rt?.Def != null && rt.Def.IsEggCrate;
@@ -115,35 +114,9 @@ namespace SupplyBarrels
 
         // ------------------------------------------------------------------ registration
 
-        private static GameObject FindPrefabAsset(string name, bool needContainer)
-        {
-            var go = PrefabManager.Instance.GetPrefab(name);
-            if (go != null && (!needContainer || go.GetComponent<Container>() != null)) return go;
-            try
-            {
-                foreach (var c in Resources.FindObjectsOfTypeAll<GameObject>())
-                {
-                    if (c == null || c.name != name || c.scene.IsValid()) continue;
-                    if (needContainer && (c.GetComponent<Container>() == null || c.GetComponent<Piece>() == null)) continue;
-                    return c;
-                }
-            }
-            catch (Exception e) { Plugin.Log?.LogWarning($"SupplyBarrels: search for {name} failed: {e.Message}"); }
-            return null;
-        }
+        private static GameObject FindPrefabAsset(string name, bool needContainer) => PrefabUtil.FindPrefabAsset(name, needContainer, needContainer);
 
-        private static CraftingStation FindStation(string prefabName)
-        {
-            try
-            {
-                var go = PrefabManager.Instance.GetPrefab(prefabName);
-                if (go == null)
-                    foreach (var c in Resources.FindObjectsOfTypeAll<CraftingStation>())
-                        if (c != null && c.gameObject.name == prefabName) { go = c.gameObject; break; }
-                return go != null ? go.GetComponent<CraftingStation>() : null;
-            }
-            catch (Exception) { return null; }
-        }
+        private static CraftingStation FindStation(string prefabName) => PrefabUtil.FindStation(prefabName);
 
         private static void ApplyPlacement(Piece piece)
         {
@@ -221,7 +194,7 @@ namespace SupplyBarrels
                 Name = DisplayName,
                 Description = Description,
                 PieceTable = PieceTables.Hammer,
-                Category = Plugin.Category,
+                Category = Plugin.CategoryOf(rt.Def),
                 Icon = icon,
                 Enabled = rt.Enabled.Value,
                 CraftingStation = CraftingStations.Workbench,
@@ -250,7 +223,7 @@ namespace SupplyBarrels
 
             if (inMainScene)
             {
-                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.Category); }
+                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.CategoryOf(rt.Def)); }
                 catch (Exception e) { Plugin.Log?.LogWarning($"Late PieceTable registration note for {Prefab}: {e.Message}"); }
             }
             Plugin.Log?.LogInfo($"{DisplayName} registered (base: {baseName}, {container.m_width}x{container.m_height}, station piece_workbench, cost {Costs}, " +
@@ -854,35 +827,11 @@ namespace SupplyBarrels
 
         private static Material _srcMaterial;
 
-        private static void SetIf2D(Material m, string slot, Texture tex)
-        {
-            try { if (m.HasProperty(slot)) m.SetTexture(slot, tex); } catch (Exception) { }
-        }
+        private static void SetIf2D(Material m, string slot, Texture tex) => MaterialUtil.SetIf2D(m, slot, tex);
 
-        private static Material NewPieceMaterial(Material src, string name)
-        {
-            Material m = null;
-            if (src != null && src.shader != null && src.shader.name == "Custom/Piece") m = new Material(src);
-            if (m == null)
-            {
-                var sh = Shader.Find("Custom/Piece");
-                if (sh == null && src != null) m = new Material(src);
-                else if (sh != null) m = new Material(sh);
-            }
-            if (m == null) m = new Material(Shader.Find("Standard"));
-            m.name = name;
-            return m;
-        }
+        private static Material NewPieceMaterial(Material src, string name) => MaterialUtil.NewPieceMaterial(src, name);
 
-        private static void FinishOpaque(Material m)
-        {
-            foreach (var p in new[] { "_Cutoff", "_Moss", "_MossAmount", "_Wear", "_Snow", "_SnowAmount" })
-                if (m.HasProperty(p)) m.SetFloat(p, 0f);
-            foreach (var k in new[] { "_ALPHATEST_ON", "_ALPHABLEND_ON", "_ALPHAPREMULTIPLY_ON", "_METALLICGLOSSMAP", "_SPECGLOSSMAP", "_EMISSION" }) m.DisableKeyword(k);
-            if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Color.black);
-            if (m.HasProperty("_Mode")) m.SetFloat("_Mode", 0f);
-            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Geometry;
-        }
+        private static void FinishOpaque(Material m) => MaterialUtil.FinishOpaque(m);
 
         private const int TexSize = 64;
 
@@ -1153,26 +1102,6 @@ namespace SupplyBarrels
             if (sig == _signature) return;
             _signature = sig;
             EggCrate.SetEggs(_eggs, kinds, scale);
-        }
-    }
-
-    [HarmonyPatch(typeof(Container), "Awake")]
-    internal static class EggCrate_Container_Awake
-    {
-        private static void Postfix(Container __instance)
-        {
-            try { __instance?.GetComponent<EggCrateDisplay>()?.RefreshFromLoad(); }
-            catch (Exception e) { Plugin.Log?.LogError($"Egg Crate Container.Awake postfix failed (ignored): {e}"); }
-        }
-    }
-
-    [HarmonyPatch(typeof(Container), "Load")]
-    internal static class EggCrate_Container_Load
-    {
-        private static void Postfix(Container __instance)
-        {
-            try { __instance?.GetComponent<EggCrateDisplay>()?.RefreshFromLoad(); }
-            catch (Exception e) { Plugin.Log?.LogError($"Egg Crate Container.Load postfix failed (ignored): {e}"); }
         }
     }
 }

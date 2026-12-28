@@ -1,0 +1,38 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Build
+        run: dotnet build src/SupplyBarrels/SupplyBarrels.csproj -c Release --nologo
+
+      - name: Package Thunderstore zip
+        run: |
+          set -euo pipefail
+          VERSION=$(python3 -c "import json; print(json.load(open('manifest.json'))['version_number'])")
+          STAGE="dist/SupplyBarrels-${VERSION}"
+          mkdir -p "${STAGE}/BepInEx/plugins"
+          cp manifest.json README.md CHANGELOG.md icon.png "${STAGE}/"
+          cp src/SupplyBarrels/bin/Release/SupplyBarrels.dll "${STAGE}/BepInEx/plugins/"
+          (cd dist && zip -r "SupplyBarrels-${VERSION}.zip" "SupplyBarrels-${VERSION}")
+          test -f "dist/SupplyBarrels-${VERSION}.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SupplyBarrels-thunderstore
+          path: dist/SupplyBarrels-*.zip
+          if-no-files-found: error

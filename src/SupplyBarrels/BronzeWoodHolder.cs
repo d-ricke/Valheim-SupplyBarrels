@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using HarmonyLib;
 using Jotunn.Configs;
 using Jotunn.Entities;
 using Jotunn.Managers;
@@ -93,7 +92,7 @@ namespace SupplyBarrels
                     DisplayName = t.DisplayName,
                     Item = DefaultAllowed,
                     ItemAmount = 0,
-                    IsWoodHolder = true,
+                    Kind = PieceKind.WoodHolder,
                     DefaultCosts = t.Costs,
                     DefaultColumns = t.Columns,
                     DefaultRows = t.Rows,
@@ -105,22 +104,7 @@ namespace SupplyBarrels
 
         // ------------------------------------------------------------------ registration
 
-        private static GameObject FindPrefabAsset(string name)
-        {
-            var go = PrefabManager.Instance.GetPrefab(name);
-            if (go != null) return go;
-            try
-            {
-                foreach (var c in Resources.FindObjectsOfTypeAll<GameObject>())
-                {
-                    if (c == null || c.name != name || c.scene.IsValid()) continue;
-                    if (c.GetComponent<Container>() == null || c.GetComponent<Piece>() == null) continue;
-                    return c;
-                }
-            }
-            catch (Exception e) { Plugin.Log?.LogWarning($"SupplyBarrels: search for {name} failed: {e.Message}"); }
-            return null;
-        }
+        private static GameObject FindPrefabAsset(string name) => PrefabUtil.FindPrefabAsset(name, true, true);
 
         public static bool Register(BarrelRuntime rt, bool inMainScene)
         {
@@ -188,7 +172,7 @@ namespace SupplyBarrels
                 Name = DisplayName,
                 Description = Description,
                 PieceTable = PieceTables.Hammer,
-                Category = Plugin.Category,
+                Category = Plugin.CategoryOf(rt.Def),
                 Icon = icon,
                 Enabled = rt.Enabled.Value,
                 CraftingStation = tier.Station,
@@ -210,25 +194,14 @@ namespace SupplyBarrels
 
             if (inMainScene)
             {
-                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.Category); }
+                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.CategoryOf(rt.Def)); }
                 catch (Exception e) { Plugin.Log?.LogWarning($"Late PieceTable registration note for {Prefab}: {e.Message}"); }
             }
             Plugin.Log?.LogInfo($"{DisplayName} registered (base: {baseName}, {container.m_width}x{container.m_height}, station {tier.StationPrefab}, cost {tier.Costs}, icon {(icon != null ? "rendered" : "missing")}).");
             return true;
         }
 
-        private static CraftingStation FindStation(string prefabName)
-        {
-            try
-            {
-                var go = PrefabManager.Instance.GetPrefab(prefabName);
-                if (go == null)
-                    foreach (var c in Resources.FindObjectsOfTypeAll<CraftingStation>())
-                        if (c != null && c.gameObject.name == prefabName) { go = c.gameObject; break; }
-                return go != null ? go.GetComponent<CraftingStation>() : null;
-            }
-            catch (Exception) { return null; }
-        }
+        private static CraftingStation FindStation(string prefabName) => PrefabUtil.FindStation(prefabName);
 
         // ------------------------------------------------------------------ prefab build
 
@@ -1975,23 +1948,4 @@ namespace SupplyBarrels
         }
     }
 
-    [HarmonyPatch(typeof(Container), "Awake")]
-    internal static class BronzeWoodHolder_Container_Awake
-    {
-        private static void Postfix(Container __instance)
-        {
-            try { __instance?.GetComponent<BronzeWoodHolderDisplay>()?.RefreshFromLoad(); }
-            catch (Exception e) { Plugin.Log?.LogError($"Bronze Wood Holder Container.Awake postfix failed (ignored): {e}"); }
-        }
-    }
-
-    [HarmonyPatch(typeof(Container), "Load")]
-    internal static class BronzeWoodHolder_Container_Load
-    {
-        private static void Postfix(Container __instance)
-        {
-            try { __instance?.GetComponent<BronzeWoodHolderDisplay>()?.RefreshFromLoad(); }
-            catch (Exception e) { Plugin.Log?.LogError($"Bronze Wood Holder Container.Load postfix failed (ignored): {e}"); }
-        }
-    }
 }

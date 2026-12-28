@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using HarmonyLib;
 using Jotunn.Configs;
 using Jotunn.Entities;
 using Jotunn.Managers;
@@ -107,22 +106,7 @@ namespace SupplyBarrels
 
         // ---- prefab ----
 
-        private static GameObject FindPrefabAsset(string name, bool needPiece)
-        {
-            var go = PrefabManager.Instance.GetPrefab(name);
-            if (go != null) return go;
-            try
-            {
-                foreach (var c in Resources.FindObjectsOfTypeAll<GameObject>())
-                {
-                    if (c == null || c.name != name || c.scene.IsValid()) continue;
-                    if (needPiece && c.GetComponent<Piece>() == null) continue;
-                    return c;
-                }
-            }
-            catch (Exception e) { Plugin.Log?.LogWarning($"SupplyBarrels: search for {name} failed: {e.Message}"); }
-            return null;
-        }
+        private static GameObject FindPrefabAsset(string name, bool needPiece) => PrefabUtil.FindPrefabAsset(name, false, needPiece);
 
         public static bool Register(BarrelRuntime rt, bool inMainScene)
         {
@@ -194,7 +178,7 @@ namespace SupplyBarrels
                 Name = def.DisplayName,
                 Description = def.Description,
                 PieceTable = PieceTables.Hammer,
-                Category = Plugin.Category,
+                Category = Plugin.CategoryOf(rt.Def),
                 Icon = icon,
                 Enabled = rt.Enabled.Value,
                 CraftingStation = def.Station,
@@ -220,7 +204,7 @@ namespace SupplyBarrels
 
             if (inMainScene)
             {
-                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.Category); }
+                try { PieceManager.Instance.RegisterPieceInPieceTable(clone, PieceTables.Hammer, Plugin.CategoryOf(rt.Def)); }
                 catch (Exception e) { Plugin.Log?.LogWarning($"Late PieceTable registration note for {def.Prefab}: {e.Message}"); }
             }
             Plugin.Log?.LogInfo($"{def.DisplayName} registered (base: {def.BasePrefab}, {container.m_width}x{container.m_height}).");
@@ -363,6 +347,7 @@ namespace SupplyBarrels
             {
                 Live.Remove(this);
                 if (_inventory != null && _handler != null) _inventory.m_onChanged -= _handler;
+                if (_holder != null) DisplayUtil.ClearChildren(_holder);
             }
             catch (Exception) { }
         }
@@ -423,15 +408,7 @@ namespace SupplyBarrels
             return _holder;
         }
 
-        private void Clear(Transform holder)
-        {
-            for (int i = holder.childCount - 1; i >= 0; i--)
-            {
-                var c = holder.GetChild(i);
-                c.gameObject.SetActive(false);
-                UnityEngine.Object.Destroy(c.gameObject);
-            }
-        }
+        private void Clear(Transform holder) => DisplayUtil.ClearChildren(holder);
 
         private bool Measure()
         {
@@ -1681,34 +1658,6 @@ namespace SupplyBarrels
                 }
                 catch (Exception e) { Plugin.Log?.LogWarning($"Stone Round Table: could not show weapon: {e.Message}"); }
             }
-        }
-    }
-
-    [HarmonyPatch(typeof(Container), "Awake")]
-    internal static class BanquetTable_Container_Awake
-    {
-        private static void Postfix(Container __instance)
-        {
-            try
-            {
-                var d = __instance != null ? __instance.GetComponent<BanquetTableVisuals>() : null;
-                if (d != null) d.RefreshFromLoad();
-            }
-            catch (Exception e) { Plugin.Log?.LogError($"Banquet table Container.Awake postfix failed (ignored): {e}"); }
-        }
-    }
-
-    [HarmonyPatch(typeof(Container), "Load")]
-    internal static class BanquetTable_Container_Load
-    {
-        private static void Postfix(Container __instance)
-        {
-            try
-            {
-                var d = __instance != null ? __instance.GetComponent<BanquetTableVisuals>() : null;
-                if (d != null) d.RefreshFromLoad();
-            }
-            catch (Exception e) { Plugin.Log?.LogError($"Banquet table Container.Load postfix failed (ignored): {e}"); }
         }
     }
 }
