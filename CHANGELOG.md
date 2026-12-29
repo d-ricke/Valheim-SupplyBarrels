@@ -2,6 +2,15 @@
 
 All notable changes to SupplyBarrels are listed here. Versions follow the `0.0.x` scheme.
 
+## 0.0.29
+
+Visual follow-up for packed barrel fills. Prefab names are unchanged. Bukeperries, Pumpkins, Onions, Honey, Tomatoes, Resin, Rice, Bones, Carrots, Greydwarf Eyes, Barley/Flax sheaves, weathered wood and the four-sided stencil labels from 0.0.28 stay on their current paths, with a subtle shaded deeper-layer bed under the item piles.
+
+- Every item-pile barrel rendered through `Visuals.AddItemPile` now gets a domed under-bed of that same item, sitting under the visible top layer. Rice, grain beds, Barley/Flax sheaves and liquids keep their own full-coverage fills. The bed uses a cached 256×256 speckled texture per item, sampled from the icon, mesh albedo or material colour, with berry speckles, pebble clusters, bone flecks or metallic nail flecks as appropriate.
+- The 0.0.28 berry bed looked nearly black because it cloned the item shader, multiplied a dark `_Color` by dark vertex colours, and left bump maps on a dome with no UVs. The universal bed follows Rice's lit setup: the item shader, white `_Color`, speckled `_MainTex`, no vertex colours, cleared bump maps, planar UVs and upward-facing normals, so gaps in the top layer read as a packed interior catching torch and ambient light.
+- Flint flakes spread to the inner staves. Outer pieces turn so the long axis follows the rim, and the old half-extent pullback no longer leaves an empty ring around the opening. A grey-blue speckled Flint bed sits under the flakes.
+- Bronze Nails, Iron Nails and modded nails use the settled dome and a metallic-speckled deeper-layer bed so the barrel reads as brim-full instead of a sparse top layer over a dark void.
+
 ## 0.0.28
 
 Visual follow-up for packed barrel fills. Prefab names are unchanged. Flint, Rice, Bones, Carrots, Honey, Tomatoes, Onions, Greydwarf Eyes, Barley/Flax sheaves, weathered barrel wood and the four-sided stencil labels from 0.0.27 stay as they were.
