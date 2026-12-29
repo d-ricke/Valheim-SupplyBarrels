@@ -60,6 +60,7 @@ namespace SupplyBarrels
                         if (!string.Equals(rt.Def.Item, "rice", StringComparison.OrdinalIgnoreCase))
                             RaiseMoundAboveRim(barrel, fill.gameObject);
                         ClampFillToBarrel(barrel, fill.gameObject);
+                        SeatBerryBed(barrel, fill.gameObject, rt.Def.Item);
                     }
                 }
                 else if (UniformBarrel.IsUniform(barrel))
@@ -219,7 +220,9 @@ namespace SupplyBarrels
 
         // Item size targets, as a fraction of the barrel's inner opening diameter.
         // OH_Onions: onions ~0.24 of the opening; OH_Turnips: turnip bodies ~0.19; OH_Blueberries: berries ~0.135.
-        private const float RoundSize = 0.32f;
+        // 0.0.27: generic round produce/drops pack at onion/turnip-like size so tomatoes and pumpkins
+        // no longer read as giant sparse pieces. Onion 0.165 and Turnip 0.210 keep their own targets.
+        private const float RoundSize = 0.22f;
         private const float LongLength = 0.55f;
         private const float LongMaxThickness = 0.30f;
         private const float FlatWidth = 0.55f;
@@ -354,6 +357,7 @@ namespace SupplyBarrels
             // 0.0.26: berries, onions and turnips size from the body axis. A stem, leaf or greens can
             // stretch d2, which made raspberries/onions huge or turnips tiny. Raspberry drops further
             // below the 0.0.25 0.090 fraction; onions shrink; turnips grow to root-vegetable size.
+            // 0.0.27: raspberries sit on a packed berry bed, so they can grow slightly without floating.
             float berryTarget = BerryTargetSize(itemName);
             float produceTarget = ProduceTargetSize(itemName);
             if (berryTarget > 0f)
@@ -380,6 +384,7 @@ namespace SupplyBarrels
             var placedLifts = new List<float>();
             // 0.0.24: on the uniform 1x1 barrel spread the fill toward the inner staves as a heaped dome.
             // 0.0.26: lumps, berries, onions and turnips share one continuous parabolic height surface.
+            // 0.0.27: every Shape.Round item uses that settled dome, including Greydwarf Eyes, pumpkins and tomatoes.
             bool spread = UniformBarrel.IsUniform(barrel);
             float[] ringLift = null;
             bool continuousDome = false;
@@ -391,7 +396,7 @@ namespace SupplyBarrels
                     float horiz = Mathf.Max(size.x, size.z);
                     scale = 0.46f * opening / Mathf.Max(horiz, 0.0001f) * mul;
                 }
-                layout = BuildSpreadLayout(holder, itemPrefab, parts, fromParts, scale, align, shape, invRoot, rimRadius, false, itemName, out ringLift, out continuousDome);
+                layout = BuildSpreadLayout(holder, itemPrefab, parts, fromParts, scale, align, shape, invRoot, rimRadius, false, itemName, uprightPlant, out ringLift, out continuousDome);
                 wholePile = false;
             }
 
@@ -540,6 +545,7 @@ namespace SupplyBarrels
                 : (wholePile ? $", whole pile spread over the opening ({splitNote})" : (splitNote.Length > 0 ? $" ({splitNote})" : ""));
             Plugin.Log.LogInfo($"SupplyBarrels: {barrel.name} fill: {shape}{(spread ? " spread" : "")}{(continuousDome ? " dome" : "")}, {placed.Count} items, item size {size.x:0.###}x{size.y:0.###}x{size.z:0.###}, scale {scale:0.###}, opening {opening:0.###}{extra}.");
             foreach (var p in parts) if (p != null) UnityEngine.Object.DestroyImmediate(p);
+            if (IsBerryItem(itemName)) SeatBerryBed(barrel, holder, itemName);
         }
 
         /// <summary>Deterministic 0..1 hash for per-slot jitter.</summary>
@@ -558,15 +564,16 @@ namespace SupplyBarrels
         /// fills the opening, and several crown copies form a heaped top. Nothing is planted on the exact centre.
         /// Radius, angle, yaw, tilt and height are jittered deterministically so a full barrel reads as a mound.
         /// 0.0.26: lump items, berries, onions and turnips take the single-surface parabolic dome.
-        /// Carrots keep this 0.0.24 two-ring heap.
+        /// 0.0.27: every other Shape.Round item uses that same settled dome. Carrots, sheaves, rice,
+        /// liquids and upright plants keep their specialized layouts.
         /// </summary>
         private static Slot[] BuildSpreadLayout(GameObject holder, GameObject itemPrefab, List<GameObject> parts, bool fromParts,
-            float scale, Quaternion align, Shape shape, Matrix4x4 invRoot, float rimRadius, bool wholePile, string itemName, out float[] ringLift, out bool continuousDome)
+            float scale, Quaternion align, Shape shape, Matrix4x4 invRoot, float rimRadius, bool wholePile, string itemName, bool uprightPlant, out float[] ringLift, out bool continuousDome)
         {
             continuousDome = false;
             float halfExt = MeasureHalfExtent(holder, itemPrefab, parts, fromParts, scale, align, invRoot);
             if (wholePile) halfExt *= 0.46f / 0.92f;
-            if (!wholePile && UsesSettledDome(itemName))
+            if (!wholePile && UsesSettledDome(itemName, shape, uprightPlant))
             {
                 continuousDome = true;
                 return BuildParabolicDomeLayout(halfExt, rimRadius, DomeIsDense(itemName), out ringLift);
@@ -649,6 +656,8 @@ namespace SupplyBarrels
         /// 0.0.26 settled dome for lumps, berries, onions and turnips. Every ring, outer through crown,
         /// uses layer 0 and one shallow parabola y(r) = domeH * (1 - (r / rOuter)^2) plus small jitter.
         /// Inner copies nestle into the hollows of the outer ring instead of jumping onto a second shelf.
+        /// 0.0.27: the innermost ring sits close enough to the centre that neighbouring pieces overlap
+        /// and close any hollow, while still using at least three copies so no lone piece sticks up.
         /// ClampItemMesh keeps every copy inside the stave radius and above the floor.
         /// </summary>
         private static Slot[] BuildParabolicDomeLayout(float halfExt, float rimRadius, bool dense, out float[] ringLift)
@@ -657,7 +666,9 @@ namespace SupplyBarrels
             float rOuter = Mathf.Clamp(limit - halfExt * 0.90f, rimRadius * 0.52f, limit - 0.008f);
             int rings = dense ? 8 : 6;
             float domeH = dense ? 0.050f : 0.062f;
-            float rInner = rOuter * (dense ? 0.10f : 0.14f);
+            // Keep the crown inside the piece radius so the centre is covered, without planting one copy on (0,0).
+            float rInner = Mathf.Min(rOuter * (dense ? 0.08f : 0.11f), Mathf.Max(halfExt * 0.42f, rimRadius * 0.045f));
+            rInner = Mathf.Clamp(rInner, rimRadius * 0.04f, rOuter * 0.22f);
 
             var slots = new List<Slot>();
             var lifts = new List<float>();
@@ -676,7 +687,7 @@ namespace SupplyBarrels
                 {
                     float ang = (phaseDeg + k * 360f / n + (Hash01(k, salt) - 0.5f) * (n > 6 ? 14f : 22f)) * Mathf.Deg2Rad;
                     float rr = r + (Hash01(k, salt + 1) - 0.5f) * 2f * radialJitter;
-                    rr = Mathf.Clamp(rr, rimRadius * 0.06f, limit - halfExt * 0.32f);
+                    rr = Mathf.Clamp(rr, rInner * 0.85f, limit - halfExt * 0.32f);
                     float yaw = Hash01(k, salt + 2) * 360f;
                     float tilt = (Hash01(k, salt + 3) - 0.5f) * (dense ? 14f : 16f);
                     float q = Mathf.Clamp01(rr / Mathf.Max(rOuter, 0.01f));
@@ -718,7 +729,7 @@ namespace SupplyBarrels
         private static float BerryTargetSize(string itemName)
         {
             if (string.IsNullOrEmpty(itemName)) return 0f;
-            if (ItemIs(itemName, "Raspberry", "$item_raspberries")) return 0.048f;
+            if (ItemIs(itemName, "Raspberry", "$item_raspberries")) return 0.070f;
             if (ItemIs(itemName, "Blueberries", "$item_blueberries")) return 0.135f;
             if (ItemIs(itemName, "Cloudberry", "$item_cloudberries")) return 0.120f;
             if (ItemIs(itemName, "Lingonberry", "$item_lingonberry")) return 0.115f;
@@ -750,15 +761,40 @@ namespace SupplyBarrels
         }
 
         private static bool KeepRoundProduce(string itemName) =>
-            IsBerryItem(itemName) || IsOnionItem(itemName) || IsTurnipItem(itemName);
+            IsBerryItem(itemName) || IsOnionItem(itemName) || IsTurnipItem(itemName) || IsRoundProduceDrop(itemName);
 
         private static bool KeepWholeDrop(string itemName) => KeepRoundProduce(itemName);
 
-        private static bool UsesSettledDome(string itemName) =>
-            IsLumpItem(itemName) || KeepRoundProduce(itemName);
+        /// <summary>Round vanilla/modded produce and drops whose stems or leaves must not flip them onto Long/Flat.</summary>
+        private static bool IsRoundProduceDrop(string itemName)
+        {
+            if (string.IsNullOrEmpty(itemName)) return false;
+            return ItemIs(itemName, "pumpkin", "$item_pumpkin")
+                || ItemIs(itemName, "tomato", "$item_tomato")
+                || ItemIs(itemName, "apple", "$item_apple")
+                || ItemIs(itemName, "potato", "$item_potato")
+                || ItemIs(itemName, "garlic", "$item_garlic")
+                || ItemIs(itemName, "pepper", "$item_pepper")
+                || ItemIs(itemName, "GreydwarfEye", "$item_greydwarfeye");
+        }
+
+        private static bool IsCarrotItem(string itemName) =>
+            ItemIs(itemName, "Carrot", "$item_carrot") || ItemIs(itemName, "CarrotSeeds", "$item_carrotseeds");
+
+        /// <summary>
+        /// 0.0.27: lumps keep their 0.0.26 dome even if a mesh classifies as Flat/Long.
+        /// Every Shape.Round item uses the settled dome unless a specialized renderer owns it
+        /// (sheaves, rice, liquids, upright plants, carrots).
+        /// </summary>
+        private static bool UsesSettledDome(string itemName, Shape shape, bool uprightPlant)
+        {
+            if (uprightPlant || IsUprightPlant(itemName) || IsCarrotItem(itemName)) return false;
+            if (IsLumpItem(itemName) || KeepRoundProduce(itemName)) return true;
+            return shape == Shape.Round;
+        }
 
         private static bool DomeIsDense(string itemName) =>
-            IsBerryItem(itemName) || IsTurnipItem(itemName) || IsOnionItem(itemName);
+            !IsLumpItem(itemName);
 
         /// <summary>
         /// When a stem, leaf or greens stretch the longest axis, size the drop from the body (second-largest axis).
@@ -922,6 +958,7 @@ namespace SupplyBarrels
             foreach (var r in rends)
             {
                 if (r == null || !r.enabled) continue;
+                if (IsUnderNamed(r.transform, fill.transform, "sb_berry_bed")) continue;
                 Bounds wb;
                 if (r is SkinnedMeshRenderer smr) wb = smr.bounds;
                 else { var mf = r.GetComponent<MeshFilter>(); if (mf == null || mf.sharedMesh == null) continue; wb = TransformBounds(mf.sharedMesh.bounds, r.transform.localToWorldMatrix); }
@@ -953,6 +990,7 @@ namespace SupplyBarrels
         {
             if (barrel == null || fill == null || !UniformBarrel.IsUniform(barrel)) return;
             if (fill.transform.Find("sb_rice_bed") != null) return;
+            // Berry beds are reseated after clamp so the bumpy dome still meets the floor and sits under the berries.
             var invRoot = barrel.transform.worldToLocalMatrix;
             float rimY = UniformBarrel.Height;
             float limit = UniformBarrel.InnerRadius - FillMargin;
@@ -1296,6 +1334,17 @@ namespace SupplyBarrels
             return lower;
         }
 
+        private static bool IsUnderNamed(Transform t, Transform root, string name)
+        {
+            while (t != null)
+            {
+                if (t.name == name) return true;
+                if (t == root) break;
+                t = t.parent;
+            }
+            return false;
+        }
+
         // Prefab assets are not in a scene, so activeInHierarchy is unreliable; walk activeSelf instead.
         private static bool ActiveUnder(Transform t, Transform root)
         {
@@ -1588,6 +1637,208 @@ namespace SupplyBarrels
             xs.Sort(); ys.Sort(); zs.Sort();
             int k = xs.Count / 2;
             return new Bounds(Vector3.zero, new Vector3(xs[k], ys[k], zs[k]));
+        }
+
+        // ---------------------------------------------------------------- berry bed
+
+        private static readonly Dictionary<string, Material> BerryBedMats = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// 0.0.27: tiny berries, especially raspberries, sit on a solid bumpy berry-coloured dome so
+        /// the wooden floor never shows through and no berry floats over an empty barrel. The bed
+        /// reuses the rice-bed organic dome, tapers to the inner staves, and stays just beneath the
+        /// berry surface so Cloudberries keep their 0.0.26 look.
+        /// </summary>
+        internal static void SeatBerryBed(GameObject barrel, GameObject fill, string itemName)
+        {
+            if (barrel == null || fill == null || !IsBerryItem(itemName)) return;
+            try
+            {
+                var old = fill.transform.Find("sb_berry_bed");
+                if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
+
+                var invRoot = barrel.transform.worldToLocalMatrix;
+                float rimY = UniformBarrel.Height;
+                float rimRadius = UniformBarrel.InnerRadius;
+                float floorY = FillFloorY;
+                Vector3 center = Vector3.zero;
+                bool openTop = true;
+                if (!UniformBarrel.IsUniform(barrel) && TryGetWorldBounds(barrel, out var wb))
+                {
+                    Bounds lb = TransformBounds(wb, invRoot);
+                    center = lb.center;
+                    rimY = lb.max.y;
+                    rimRadius = Mathf.Max(lb.extents.x, lb.extents.z) * 0.71f;
+                    floorY = lb.min.y + 0.02f;
+                    openTop = barrel.transform.Find("New") != null;
+                }
+                else if (UniformBarrel.IsUniform(barrel))
+                {
+                    center = Vector3.zero;
+                    rimY = UniformBarrel.Height;
+                    rimRadius = UniformBarrel.InnerRadius;
+                    floorY = FillFloorY;
+                }
+
+                float holderLift = fill.transform.localPosition.y;
+                var berries = new List<ItemMeshMeasure>();
+                foreach (Transform child in fill.transform)
+                {
+                    if (child == null || child.name != "sb_item_visual") continue;
+                    if (TryMeasureItemMesh(child.gameObject, invRoot, out var m)) berries.Add(m);
+                }
+                if (berries.Count == 0) return;
+
+                float bedR = rimRadius * 0.99f;
+                float opening = rimRadius * 2f;
+                float domeH = 0.13f * opening;
+                float inset = 0.007f;
+                float bedEdgeY = openTop ? rimY - 0.055f * rimRadius : rimY + 0.01f;
+
+                // Fit the dome just under the lowest berry bottoms so the bed fills gaps and never pokes through.
+                float fittedEdge = float.PositiveInfinity;
+                foreach (var m in berries)
+                {
+                    float x = m.Bounds.center.x - center.x;
+                    float z = m.Bounds.center.z - center.z;
+                    float q = Mathf.Clamp01((x * x + z * z) / Mathf.Max(bedR * bedR, 0.0001f));
+                    float surface = domeH * (1f - q) + RiceBump(x, z, bedR, domeH);
+                    fittedEdge = Mathf.Min(fittedEdge, m.MinY - inset - surface);
+                }
+                if (!float.IsInfinity(fittedEdge)) bedEdgeY = fittedEdge;
+
+                // Keep the crown from sinking through the floor after the mound is raised.
+                float peak = bedEdgeY + domeH + RiceBump(0f, 0f, bedR, domeH);
+                float minPeak = floorY + 0.045f;
+                if (peak < minPeak) bedEdgeY += minPeak - peak;
+
+                float skirt = Mathf.Max(0.08f, bedEdgeY - floorY + 0.04f);
+                var bed = new GameObject("sb_berry_bed");
+                bed.transform.SetParent(fill.transform, false);
+                bed.layer = fill.layer;
+                bed.AddComponent<MeshFilter>().sharedMesh = MakeDome(bedR, domeH, skirt, true);
+                bed.AddComponent<MeshRenderer>().sharedMaterial = BerryBedMaterial(fill, itemName);
+                bed.transform.localPosition = new Vector3(center.x, bedEdgeY - holderLift, center.z);
+
+                NestleBerriesIntoBed(fill, invRoot, center, bedR, domeH, bedEdgeY);
+                Plugin.Log?.LogInfo($"SupplyBarrels: {barrel.name} berry bed ({itemName}): radius {bedR:0.###}, dome {domeH:0.###}, edge {bedEdgeY:0.###}, berries {berries.Count}.");
+            }
+            catch (Exception e)
+            {
+                Plugin.Log?.LogWarning($"SupplyBarrels: berry bed for {itemName} failed: {e.Message}");
+            }
+        }
+
+        /// <summary>Drop any berry that still floats above the bumpy bed so it nestles into the surface.</summary>
+        private static void NestleBerriesIntoBed(GameObject fill, Matrix4x4 invRoot, Vector3 center, float bedR, float domeH, float bedEdgeY)
+        {
+            foreach (Transform child in fill.transform)
+            {
+                if (child == null || child.name != "sb_item_visual") continue;
+                if (!TryMeasureItemMesh(child.gameObject, invRoot, out var m)) continue;
+                float x = m.Bounds.center.x - center.x;
+                float z = m.Bounds.center.z - center.z;
+                float q = Mathf.Clamp01((x * x + z * z) / Mathf.Max(bedR * bedR, 0.0001f));
+                float surface = bedEdgeY + domeH * (1f - q) + RiceBump(x, z, bedR, domeH);
+                float nestle = Mathf.Min(0.012f, Mathf.Max(0.004f, m.Bounds.size.y * 0.18f));
+                float targetMin = surface - nestle;
+                if (m.MinY > surface + 0.003f)
+                    child.localPosition += new Vector3(0f, targetMin - m.MinY, 0f);
+            }
+        }
+
+        private static Material BerryBedMaterial(GameObject fill, string itemName)
+        {
+            string key = itemName ?? "berry";
+            if (BerryBedMats.TryGetValue(key, out var cached) && cached != null) return cached;
+
+            Material src = null;
+            foreach (var r in fill.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null || IsUnderNamed(r.transform, fill.transform, "sb_berry_bed")) continue;
+                if ((r is MeshRenderer || r is SkinnedMeshRenderer) && r.sharedMaterial != null)
+                {
+                    src = r.sharedMaterial;
+                    break;
+                }
+            }
+
+            Color tint = SampleBerryTint(fill, src, itemName);
+            Material m;
+            if (src != null) m = new Material(src);
+            else m = new Material(Shader.Find("Standard"));
+            m.name = "sb_berry_bed_" + key;
+            foreach (var prop in new[] { "_MainTex", "_DiffuseTex", "_BaseMap" })
+                if (m.HasProperty(prop)) m.SetTexture(prop, Texture2D.whiteTexture);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", tint);
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", tint);
+            if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Color.black);
+            if (m.HasProperty("_EmissiveColor")) m.SetColor("_EmissiveColor", Color.black);
+            m.DisableKeyword("_EMISSION");
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.12f);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.12f);
+            BerryBedMats[key] = m;
+            return m;
+        }
+
+        private static Color SampleBerryTint(GameObject fill, Material src, string itemName)
+        {
+            Color sampled = BerryPalette(itemName);
+            bool got = false;
+            try
+            {
+                if (src != null)
+                {
+                    if (src.HasProperty("_Color")) { sampled = src.GetColor("_Color"); got = true; }
+                    else if (src.HasProperty("_BaseColor")) { sampled = src.GetColor("_BaseColor"); got = true; }
+                    Texture tex = null;
+                    foreach (var prop in new[] { "_MainTex", "_DiffuseTex", "_BaseMap" })
+                        if (src.HasProperty(prop) && src.GetTexture(prop) != null) { tex = src.GetTexture(prop); break; }
+                    if (tex is Texture2D t2d && t2d.isReadable)
+                    {
+                        Color avg = AverageTexture(t2d);
+                        if (avg.maxColorComponent > 0.04f) { sampled = avg; got = true; }
+                    }
+                }
+            }
+            catch (Exception) { }
+
+            if (!got) sampled = BerryPalette(itemName);
+            // Darken toward packed berries in shadow rather than a shiny plastic fill.
+            Color palette = BerryPalette(itemName);
+            Color mixed = Color.Lerp(sampled, palette, 0.45f);
+            mixed.r *= 0.62f; mixed.g *= 0.62f; mixed.b *= 0.62f; mixed.a = 1f;
+            mixed.r = Mathf.Clamp01(mixed.r);
+            mixed.g = Mathf.Clamp01(mixed.g);
+            mixed.b = Mathf.Clamp01(mixed.b);
+            return mixed;
+        }
+
+        private static Color AverageTexture(Texture2D tex)
+        {
+            int w = tex.width, h = tex.height;
+            int stepX = Mathf.Max(1, w / 16), stepY = Mathf.Max(1, h / 16);
+            Color sum = Color.black; int n = 0;
+            for (int y = 0; y < h; y += stepY)
+                for (int x = 0; x < w; x += stepX)
+                {
+                    Color c = tex.GetPixel(x, y);
+                    if (c.a < 0.2f) continue;
+                    sum += c; n++;
+                }
+            return n > 0 ? sum / n : Color.white;
+        }
+
+        private static Color BerryPalette(string itemName)
+        {
+            if (ItemIs(itemName, "Raspberry", "$item_raspberries")) return new Color(0.42f, 0.07f, 0.10f, 1f);
+            if (ItemIs(itemName, "Blueberries", "$item_blueberries")) return new Color(0.10f, 0.12f, 0.28f, 1f);
+            if (ItemIs(itemName, "Cloudberry", "$item_cloudberries")) return new Color(0.62f, 0.34f, 0.08f, 1f);
+            if (ItemIs(itemName, "Lingonberry", "$item_lingonberry")) return new Color(0.40f, 0.06f, 0.08f, 1f);
+            if (ItemIs(itemName, "Vineberry", "$item_vineberry")) return new Color(0.28f, 0.08f, 0.30f, 1f);
+            if (ItemIs(itemName, "Pukeberries", "$item_pukeberries")) return new Color(0.46f, 0.40f, 0.10f, 1f);
+            return new Color(0.28f, 0.08f, 0.10f, 1f);
         }
 
         // ---------------------------------------------------------------- rice
