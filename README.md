@@ -1,6 +1,6 @@
 # SupplyBarrels
 
-Storage and display pieces for Valheim, built with BepInEx and Jotunn. Version **0.0.29**.
+Storage and display pieces for Valheim, built with BepInEx and Jotunn. Version **0.0.30**.
 
 Pieces appear in the Hammer under four tabs:
 

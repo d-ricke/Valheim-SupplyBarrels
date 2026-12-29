@@ -218,14 +218,14 @@ namespace SupplyBarrels
             new Slot( 0.00f, -0.30f, 1, 325f, 0f),
         };
 
-        // Item size targets, as a fraction of the barrel's inner opening diameter.
-        // OH_Onions: onions ~0.24 of the opening; OH_Turnips: turnip bodies ~0.19; OH_Blueberries: berries ~0.135.
-        // 0.0.27: generic round produce/drops pack at onion/turnip-like size so tomatoes no longer read as giant sparse pieces.
-        // 0.0.28: Pumpkins and other large produce use their own 0.39 target; Turnips grow to 0.25 on the bulb.
-        private const float RoundSize = 0.22f;
-        private const float LongLength = 0.55f;
-        private const float LongMaxThickness = 0.30f;
-        private const float FlatWidth = 0.55f;
+        // 0.0.30: items keep their natural dropped size (1.0) unless they cannot fit the opening.
+        // Round/lump items may occupy up to ~0.44 of the opening; long items (carrots, bones) up to ~0.75.
+        // Shrink is gentle (targetMax / d) and never goes below 0.50 of the natural dropped scale.
+        private const float NaturalScaleFloor = 0.50f;
+        private const float RoundFitFraction = 0.44f;
+        private const float LongFitFraction = 0.75f;
+        private const float MicroExtent = 0.012f;
+        private const float MicroTarget = 0.036f;
 
         /// <summary>
         /// Adds a fill of the stored item.
@@ -321,52 +321,30 @@ namespace SupplyBarrels
             // Stems, leaves and turnip greens must not flip these drops onto the Long layout.
             if (KeepRoundProduce(itemName)) shape = Shape.Round;
 
-            // Scale from the item's own measured size.
-            float scale;
+            // 0.0.30: start from the item's natural dropped size. Only shrink when the measured
+            // extent cannot sit cleanly in the opening, and never below 50% of that natural size.
             Slot[] layout;
             switch (shape)
             {
                 case Shape.Long:
-                    scale = LongLength * opening / Mathf.Max(d2, 0.0001f);
-                    if (d1 * scale > LongMaxThickness * opening) scale = LongMaxThickness * opening / d1;
                     layout = LongLayout;
                     break;
                 case Shape.Flat:
-                    scale = FlatWidth * opening / Mathf.Max(d2, 0.0001f);
                     layout = FlatLayout;
                     break;
                 default:
-                    scale = RoundSize * opening / Mathf.Max(d2, 0.0001f);
                     layout = RoundLayout;
                     break;
             }
-            scale *= mul;
-            // Uniform barrels pack more copies, so each piece can be a little smaller and still heap edge to edge.
-            if (UniformBarrel.IsUniform(barrel)) scale *= 0.86f;
 
             // A pile that could not be split: one copy of the pile, spread over the whole opening,
             // instead of several shrunken piles pulled into the middle.
             bool wholePile = !fromParts && IsPileItem(itemName);
-            if (wholePile)
-            {
-                float horiz = Mathf.Max(size.x, size.z);
-                scale = 0.92f * opening / Mathf.Max(horiz, 0.0001f) * mul;
-                shape = Shape.Flat;
-            }
+            if (wholePile) shape = Shape.Flat;
 
-            // 0.0.26: berries, onions and turnips size from the body axis. A stem, leaf or greens can
-            // stretch d2, which made raspberries/onions huge or turnips tiny. Raspberry drops further
-            // below the 0.0.25 0.090 fraction; onions shrink; turnips grow to root-vegetable size.
-            // 0.0.27: raspberries sit on a packed berry bed, so they can grow slightly without floating.
-            // 0.0.28: pumpkins and other large produce use a dedicated size so they no longer shrink to RoundSize.
-            float berryTarget = BerryTargetSize(itemName);
-            float produceTarget = ProduceTargetSize(itemName);
-            if (berryTarget > 0f)
-                scale = berryTarget * opening / Mathf.Max(BodyScaleDim(d1, d2), 0.0001f) * mul;
-            else if (produceTarget > 0f)
-                scale = produceTarget * opening / Mathf.Max(BodyScaleDim(d1, d2), 0.0001f) * mul;
-            else if (IsLumpItem(itemName) && UniformBarrel.IsUniform(barrel) && !wholePile)
-                scale *= 0.84f;
+            float fitExtent = FitExtent(size, d1, d2, shape, itemName, wholePile);
+            float fitFraction = FitFraction(shape, itemName, wholePile);
+            float scale = NaturalScaleForOpening(fitExtent, opening, fitFraction, mul);
 
             // Base rotations: long items lie with their long axis along X, flat items lie with their thin axis up.
             // Thistle and dandelion stand heads-up so the barrel shows the flower heads instead of a sideways stalk bundle.
@@ -394,9 +372,10 @@ namespace SupplyBarrels
             {
                 if (wholePile)
                 {
-                    // Several smaller copies of an unsplittable pile, poured across the opening, instead of one centred pile.
-                    float horiz = Mathf.Max(size.x, size.z);
-                    scale = 0.46f * opening / Mathf.Max(horiz, 0.0001f) * mul;
+                    // Several copies of an unsplittable pile, poured across the opening. Keep the
+                    // natural-scale result (50% floor) instead of crushing each copy to 0.46 of the opening.
+                    float horiz = Mathf.Max(size.x, Mathf.Max(size.z, d2));
+                    scale = NaturalScaleForOpening(horiz, opening, LongFitFraction, mul);
                 }
                 layout = BuildSpreadLayout(holder, itemPrefab, parts, fromParts, scale, align, shape, invRoot, rimRadius, false, itemName, uprightPlant, out ringLift, out continuousDome);
                 wholePile = false;
@@ -416,7 +395,12 @@ namespace SupplyBarrels
                     // Normalise each piece to the median piece size so odd fragments don't dominate.
                     float mine = PartLargest(parts[i % parts.Count], holder.transform);
                     float med = Mathf.Max(ib.size.x, Mathf.Max(ib.size.y, ib.size.z));
-                    if (mine > 0.0001f && med > 0.0001f) thisScale = scale * Mathf.Clamp(med / mine, 0.6f, 1.6f);
+                    if (mine > 0.0001f && med > 0.0001f)
+                    {
+                        thisScale = scale * Mathf.Clamp(med / mine, 0.6f, 1.6f);
+                        // Keep the 0.50 natural-size floor, and do not enlarge a piece past the pile scale.
+                        thisScale = Mathf.Clamp(thisScale, NaturalScaleFloor * mul, Mathf.Max(scale, NaturalScaleFloor * mul));
+                    }
                 }
 
                 vis.transform.localScale = vis.transform.localScale * thisScale;
@@ -552,7 +536,7 @@ namespace SupplyBarrels
 
             string extra = fromParts ? $", split into {parts.Count} pieces ({splitNote})"
                 : (wholePile ? $", whole pile spread over the opening ({splitNote})" : (splitNote.Length > 0 ? $" ({splitNote})" : ""));
-            Plugin.Log.LogInfo($"SupplyBarrels: {barrel.name} fill: {shape}{(spread ? " spread" : "")}{(continuousDome ? " dome" : "")}, {placed.Count} items, item size {size.x:0.###}x{size.y:0.###}x{size.z:0.###}, scale {scale:0.###}, opening {opening:0.###}{extra}.");
+            Plugin.Log.LogInfo($"SupplyBarrels: {barrel.name} fill: {shape}{(spread ? " spread" : "")}{(continuousDome ? " dome" : "")}, {placed.Count} items, item size {size.x:0.###}x{size.y:0.###}x{size.z:0.###}, fit extent {fitExtent:0.###}, scale {scale:0.###}, opening {opening:0.###}{extra}.");
             foreach (var p in parts) if (p != null) UnityEngine.Object.DestroyImmediate(p);
             SeatFillBed(barrel, holder, itemName);
         }
@@ -693,7 +677,9 @@ namespace SupplyBarrels
             float itemFootprintArea = Mathf.PI * footprintR * footprintR;
             int n = Mathf.RoundToInt(openingArea / Mathf.Max(itemFootprintArea, 0.00001f));
             int minN = large ? 7 : (halfExt > rimRadius * 0.16f ? 6 : 8);
-            int maxN = berry && BerryTargetSize(itemName) <= 0.080f ? 210 : (berry ? 160 : 120);
+            // Tiny natural drops (berries, seeds) can still pack densely; larger natural items
+            // land at a lower count from the same area formula.
+            int maxN = halfExt < rimRadius * 0.055f ? 210 : (berry || halfExt < rimRadius * 0.10f ? 160 : 120);
             n = Mathf.Clamp(n, minN, maxN);
 
             float goldenAngle = 137.507764f * Mathf.Deg2Rad;
@@ -755,7 +741,11 @@ namespace SupplyBarrels
                 || itemName.Equals("Clay", StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>Target berry size as a fraction of the barrel opening diameter. 0 = not a berry.</summary>
+        /// <summary>
+        /// Berry identity marker. 0.0.30 no longer uses these fractions as a render scale;
+        /// berries keep natural dropped size under the same 0.50 floor as every other item.
+        /// Values stay non-zero so IsBerryItem / packing still recognise each berry.
+        /// </summary>
         private static float BerryTargetSize(string itemName)
         {
             if (string.IsNullOrEmpty(itemName)) return 0f;
@@ -788,16 +778,6 @@ namespace SupplyBarrels
         }
 
         private static bool IsBerryItem(string itemName) => BerryTargetSize(itemName) > 0f;
-
-        /// <summary>Onion / Turnip / large-produce body size as a fraction of the barrel opening. 0 = not one of those.</summary>
-        private static float ProduceTargetSize(string itemName)
-        {
-            if (string.IsNullOrEmpty(itemName)) return 0f;
-            if (ItemIs(itemName, "Onion", "$item_onion")) return 0.165f;
-            if (IsTurnipItem(itemName)) return 0.250f;
-            if (IsLargeProduceItem(itemName)) return 0.390f;
-            return 0f;
-        }
 
         private static bool IsOnionItem(string itemName) => ItemIs(itemName, "Onion", "$item_onion");
 
@@ -873,6 +853,51 @@ namespace SupplyBarrels
         {
             if (d1 > 0.0001f && d2 > d1 * 1.28f) return d1;
             return d2;
+        }
+
+        /// <summary>
+        /// Horizontal (or laid-flat long-axis) extent used to decide whether an item already fits the opening.
+        /// Leafy roots and berries measure the body so greens/stems do not force an extra shrink.
+        /// </summary>
+        private static float FitExtent(Vector3 size, float d1, float d2, Shape shape, string itemName, bool wholePile)
+        {
+            if (wholePile) return Mathf.Max(size.x, Mathf.Max(size.z, d2));
+            if (IsBerryItem(itemName) || IsOnionItem(itemName) || IsTurnipItem(itemName))
+                return BodyScaleDim(d1, d2);
+            if (shape == Shape.Long || shape == Shape.Flat) return d2;
+            float horiz = Mathf.Max(size.x, size.z);
+            return horiz > 0.0001f ? horiz : d2;
+        }
+
+        private static float FitFraction(Shape shape, string itemName, bool wholePile)
+        {
+            if (wholePile) return LongFitFraction;
+            if (IsBerryItem(itemName) || IsOnionItem(itemName) || IsTurnipItem(itemName) || KeepRoundProduce(itemName))
+                return RoundFitFraction;
+            if (shape == Shape.Long || shape == Shape.Flat) return LongFitFraction;
+            return RoundFitFraction;
+        }
+
+        /// <summary>
+        /// Natural dropped scale, shrunk only when the item is physically too big for the opening.
+        /// Hard floor is 0.50 of natural size. Tiny micro-prefabs may grow just enough to read in the barrel.
+        /// </summary>
+        private static float NaturalScaleForOpening(float extent, float opening, float fitFraction, float mul)
+        {
+            float d = Mathf.Max(extent, 0.0001f);
+            float targetMax = Mathf.Max(fitFraction, 0.01f) * opening;
+            float scale = 1f;
+            bool micro = d < MicroExtent;
+            if (micro)
+                scale = Mathf.Clamp(MicroTarget / d, 1f, 3f);
+            else if (d > targetMax)
+                scale = targetMax / d;
+
+            scale *= mul;
+            float floor = NaturalScaleFloor * mul;
+            float ceil = (micro ? Mathf.Max(1f, scale / Mathf.Max(mul, 0.0001f)) : 1f) * mul;
+            if (ceil < floor) ceil = floor;
+            return Mathf.Clamp(scale, floor, ceil);
         }
 
         // ---------------------------------------------------------------- barley / flax sheaves
@@ -1397,9 +1422,11 @@ namespace SupplyBarrels
             if (vis == null) return null;
             vis.name = "sb_item_visual";
             Strip(vis);
+            StripLodGroups(vis);
             SetLayerRecursive(vis.transform, parent.gameObject.layer);
             vis.SetActive(true);
             EnableVisualMeshes(vis);
+            SanitizeBarrelVisual(vis);
             return vis;
         }
 
@@ -1415,6 +1442,178 @@ namespace SupplyBarrels
                 r.enabled = true;
                 r.forceRenderingOff = false;
             }
+        }
+
+        private static readonly Dictionary<int, Material> SanitizedBarrelMats = new Dictionary<int, Material>();
+
+        /// <summary>Drops LODGroups so cloned barrel items never cull or pop at close range.</summary>
+        private static void StripLodGroups(GameObject root)
+        {
+            if (root == null) return;
+            foreach (var lod in root.GetComponentsInChildren<LODGroup>(true))
+            {
+                if (lod == null) continue;
+                SafeDestroy(lod);
+            }
+        }
+
+        /// <summary>Sanitize every mesh renderer on a cloned barrel item visual.</summary>
+        private static void SanitizeBarrelVisual(GameObject vis)
+        {
+            if (vis == null) return;
+            foreach (var r in vis.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                if (!(r is MeshRenderer) && !(r is SkinnedMeshRenderer)) continue;
+                var mats = r.sharedMaterials;
+                if (mats == null || mats.Length == 0) continue;
+                var next = new Material[mats.Length];
+                bool changed = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    next[i] = SanitizeBarrelMaterial(mats[i]);
+                    if (next[i] != mats[i]) changed = true;
+                }
+                if (changed) r.sharedMaterials = next;
+            }
+        }
+
+        /// <summary>
+        /// Vegetation, grass and similar wind / near-camera shaders dither out in a circular
+        /// close-up eclipse and sway in the wind. Replace those with a static Valheim lit shader
+        /// while keeping albedo, colour, normals, cutout and emission.
+        /// Custom/Piece also exposes _RippleDistance for value noise, so that property alone
+        /// does not trigger a swap on an already-static lit shader.
+        /// </summary>
+        internal static Material SanitizeBarrelMaterial(Material mat)
+        {
+            if (mat == null) return null;
+            if (!NeedsBarrelSanitize(mat)) return mat;
+            int id = mat.GetInstanceID();
+            if (SanitizedBarrelMats.TryGetValue(id, out var cached) && cached != null) return cached;
+
+            Texture mainTex = FirstMaterialTexture(mat, "_MainTex", "_DiffuseTex", "_BaseMap");
+            Texture bump = FirstMaterialTexture(mat, "_BumpMap", "_NormalMap", "_BumpTex");
+            Texture emissionMap = FirstMaterialTexture(mat, "_EmissionMap", "_EmissiveTex");
+            Color color = mat.HasProperty("_Color") ? mat.GetColor("_Color")
+                : (mat.HasProperty("_BaseColor") ? mat.GetColor("_BaseColor") : Color.white);
+            Color emission = mat.HasProperty("_EmissionColor") ? mat.GetColor("_EmissionColor")
+                : (mat.HasProperty("_EmissiveColor") ? mat.GetColor("_EmissiveColor") : Color.black);
+            float bumpScale = mat.HasProperty("_BumpScale") ? mat.GetFloat("_BumpScale") : 1f;
+            float cutoff = mat.HasProperty("_Cutoff") ? mat.GetFloat("_Cutoff") : 0.5f;
+            float metallic = mat.HasProperty("_Metallic") ? mat.GetFloat("_Metallic") : 0f;
+            float gloss = mat.HasProperty("_Glossiness") ? mat.GetFloat("_Glossiness")
+                : (mat.HasProperty("_Smoothness") ? mat.GetFloat("_Smoothness") : 0.2f);
+            bool cutout = MaterialUsesCutout(mat);
+
+            Shader lit = Shader.Find("Custom/Piece") ?? Shader.Find("Standard") ?? Shader.Find("Diffuse");
+            Material clean = lit != null ? new Material(lit) : new Material(mat);
+            clean.name = "sb_sanitized_" + (mat.name ?? "mat");
+            if (clean.HasProperty("_MainTex") && mainTex != null) clean.SetTexture("_MainTex", mainTex);
+            if (clean.HasProperty("_Color")) clean.SetColor("_Color", color);
+            if (clean.HasProperty("_BaseColor")) clean.SetColor("_BaseColor", color);
+            if (clean.HasProperty("_BumpMap") && bump != null)
+            {
+                clean.SetTexture("_BumpMap", bump);
+                clean.EnableKeyword("_NORMALMAP");
+            }
+            if (clean.HasProperty("_BumpScale")) clean.SetFloat("_BumpScale", bumpScale);
+            if (clean.HasProperty("_EmissionMap") && emissionMap != null) clean.SetTexture("_EmissionMap", emissionMap);
+            if (clean.HasProperty("_EmissionColor")) clean.SetColor("_EmissionColor", emission);
+            if (clean.HasProperty("_Metallic")) clean.SetFloat("_Metallic", metallic);
+            if (clean.HasProperty("_Glossiness")) clean.SetFloat("_Glossiness", gloss);
+            if (clean.HasProperty("_Smoothness")) clean.SetFloat("_Smoothness", gloss);
+
+            if (cutout)
+            {
+                if (clean.HasProperty("_Cutoff")) clean.SetFloat("_Cutoff", cutoff > 0.01f ? cutoff : 0.5f);
+                clean.EnableKeyword("_ALPHATEST_ON");
+                clean.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+            }
+            else
+            {
+                if (clean.HasProperty("_Cutoff")) clean.SetFloat("_Cutoff", 0f);
+                clean.DisableKeyword("_ALPHATEST_ON");
+                clean.DisableKeyword("_ALPHABLEND_ON");
+                clean.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                clean.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Geometry;
+            }
+
+            DisableWindAndFade(clean);
+            SanitizedBarrelMats[id] = clean;
+            return clean;
+        }
+
+        private static bool NeedsBarrelSanitize(Material mat)
+        {
+            if (mat == null || mat.shader == null) return false;
+            string shader = mat.shader.name ?? "";
+            if (ShaderLooksStaticLit(shader)) return false;
+            if (ContainsAny(shader, "Vegetation", "Grass", "Foliage", "Plant", "Tree", "Leaf")) return true;
+            foreach (var prop in new[]
+            {
+                "_PushCloth", "_PushClothMode", "_PushDistance", "_SwayDistance", "_SwaySpeed",
+                "_Wind", "_Wave", "_CamFade", "_CamCull", "_FadeDistance", "_FadeDistanceMin",
+                "_FadeDistanceMax", "_CameraFadeDistanceMin", "_CameraNearFadeDistance"
+            })
+            {
+                if (mat.HasProperty(prop)) return true;
+            }
+            // Vegetation wind ripple. Skip Custom/Piece / StaticRock, which reuse the name for noise.
+            if (mat.HasProperty("_RippleDistance") && !ShaderLooksStaticLit(shader)) return true;
+            return false;
+        }
+
+        private static bool ShaderLooksStaticLit(string shader)
+        {
+            if (string.IsNullOrEmpty(shader)) return false;
+            return shader.IndexOf("Custom/Piece", StringComparison.OrdinalIgnoreCase) >= 0
+                || shader.IndexOf("Custom/StaticRock", StringComparison.OrdinalIgnoreCase) >= 0
+                || shader.Equals("Standard", StringComparison.OrdinalIgnoreCase)
+                || shader.IndexOf("Standard (", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool MaterialUsesCutout(Material mat)
+        {
+            if (mat == null) return false;
+            if (mat.IsKeywordEnabled("_ALPHATEST_ON")) return true;
+            return mat.renderQueue >= 2450 && mat.renderQueue < 3000;
+        }
+
+        private static void DisableWindAndFade(Material mat)
+        {
+            if (mat == null) return;
+            foreach (var prop in new[]
+            {
+                "_SwayDistance", "_SwaySpeed", "_RippleDistance", "_RippleSpeed", "_PushDistance",
+                "_PushCloth", "_PushClothMode", "_CamCull", "_Height", "_Wind", "_Wave",
+                "_FadeDistance", "_FadeDistanceMin", "_FadeDistanceMax", "_CamFade"
+            })
+            {
+                if (mat.HasProperty(prop)) mat.SetFloat(prop, 0f);
+            }
+            foreach (var key in new[]
+            {
+                "_CAMCULL_ON", "_PUSHCLOTHMODE_ON", "_UV2HEIGHT_ON", "_WIND_ON", "_WAVE_ON"
+            })
+                mat.DisableKeyword(key);
+        }
+
+        private static Texture FirstMaterialTexture(Material mat, params string[] props)
+        {
+            if (mat == null) return null;
+            foreach (var prop in props)
+                if (mat.HasProperty(prop) && mat.GetTexture(prop) != null) return mat.GetTexture(prop);
+            return null;
+        }
+
+        private static bool ContainsAny(string text, params string[] tokens)
+        {
+            if (string.IsNullOrEmpty(text) || tokens == null) return false;
+            foreach (var token in tokens)
+                if (!string.IsNullOrEmpty(token) && text.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            return false;
         }
 
         private static void Strip(GameObject root)
@@ -1779,9 +1978,11 @@ namespace SupplyBarrels
             var vis = UnityEngine.Object.Instantiate(template, parent, false);
             if (vis == null) return null;
             vis.name = "sb_item_visual";
+            StripLodGroups(vis);
             SetLayerRecursive(vis.transform, parent.gameObject.layer);
             vis.SetActive(true);
             EnableVisualMeshes(vis);
+            SanitizeBarrelVisual(vis);
             return vis;
         }
 
@@ -2007,6 +2208,12 @@ namespace SupplyBarrels
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metal ? 0.22f : 0f);
             if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", metal ? 0.28f : 0.18f);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", metal ? 0.28f : 0.18f);
+            // Potato / rice / turnip sources can carry Custom/Vegetation or Custom/Grass.
+            // Swap those for a static lit shader so the bed never eclipses or sways.
+            Material sanitized = SanitizeBarrelMaterial(m);
+            if (sanitized != null) m = sanitized;
+            if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", tex != null ? (Texture)tex : Texture2D.whiteTexture);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", lit);
             FillBedMats[key] = m;
             return m;
         }
@@ -2452,6 +2659,13 @@ namespace SupplyBarrels
                 if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Color.black);
                 if (m.HasProperty("_EmissiveColor")) m.SetColor("_EmissiveColor", Color.black);
                 m.DisableKeyword("_EMISSION");
+                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
+                if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.25f);
+                Material sanitized = SanitizeBarrelMaterial(m);
+                if (sanitized != null) m = sanitized;
+                foreach (var prop in new[] { "_MainTex", "_DiffuseTex", "_BaseMap" })
+                    if (m.HasProperty(prop)) m.SetTexture(prop, Texture2D.whiteTexture);
+                if (m.HasProperty("_Color")) m.SetColor("_Color", c);
                 if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
                 if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.25f);
                 return m;

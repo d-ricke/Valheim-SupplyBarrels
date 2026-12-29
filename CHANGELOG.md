@@ -2,6 +2,14 @@
 
 All notable changes to SupplyBarrels are listed here. Versions follow the `0.0.x` scheme.
 
+## 0.0.30
+
+Visual follow-up for natural item scale and crop-shader fills. Prefab names are unchanged. The 0.0.29 speckled deeper-layer bed, Vogel golden-angle settled dome, Flint rim spread, Nails, Barley/Flax sheaves, Carrots, weathered barrel wood and four-sided stencil labels stay on their current paths.
+
+- Barrel items now start at their natural in-game dropped size (`1.0`). The 0.0.27–0.0.29 `RoundSize = 0.22` target, the extra uniform `0.86` shrink and the lump `0.84` shrink are gone, so fist-sized Stone, Coal, Flint, Resin, Guck, Ooze, Pumpkins, Potatoes, Tomatoes, Onions and similar drops read at real in-world size. An item shrinks only when its measured extent cannot sit cleanly in the opening (`~0.44` of the opening for round/lump/produce, `~0.75` for long items such as Carrots and Bones), and never below `0.50` of natural dropped scale. The Vogel packer still chooses copy count from each item's real footprint, so natural Stone lands as a handful of real rocks over the speckled bed.
+- Raspberry, Cloudberry and the other berries use the same natural-scale rule. Size is taken from the berry body when a stem stretches the mesh. On the uniform barrel the opening is `0.82 m`, so a round body stays at `1.0` while it is at most `0.44 * 0.82 = 0.361 m` across; a larger body shrinks by `0.361 / d` and stops at `0.50`. The old `0.070` opening fraction is no longer a render scale. Vanilla Raspberry uses the Standard shader; the drop is the item prefab, not RaspberryBush.
+- Potato and Rice fills no longer vanish in a close-up circular eclipse, and the Rice grain pile no longer sways like field stalks. Cloned item visuals drop `LODGroup`s. Any vegetation, grass, foliage or wind/camera-fade material on cloned items, the Rice grain bed and the universal speckled deeper-layer bed is rewritten onto `Custom/Piece` (fallback `Standard`), copying albedo, colour, normals, cutout and emission while clearing sway, ripple, push and near-camera cull. Vanilla Turnip drops and Carrot greens use `Custom/Vegetation` as well, so those fills get the same static lighting. `Custom/StaticRock` Stone is left alone: its `_RippleDistance` is value noise, not wind.
+
 ## 0.0.29
 
 Visual follow-up for packed barrel fills. Prefab names are unchanged. Bukeperries, Pumpkins, Onions, Honey, Tomatoes, Resin, Rice, Bones, Carrots, Greydwarf Eyes, Barley/Flax sheaves, weathered wood and the four-sided stencil labels from 0.0.28 stay on their current paths, with a subtle shaded deeper-layer bed under the item piles.
