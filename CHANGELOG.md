@@ -2,6 +2,16 @@
 
 All notable changes to SupplyBarrels are listed here. Versions follow the `0.0.x` scheme.
 
+## 0.0.26
+
+Visual follow-up for settled barrel fills. Prefab names are unchanged. Carrots, Barley/Flax sheaves, weathered barrel wood and the four-sided stencil labels from 0.0.25 stay as they were.
+
+- Lump and berry domes (Resin, Guck, Cloudberries, Ooze, Stone, Coal, Flint, Tar, Clay and the other berries) now place every ring on one continuous shallow parabola `y(r) = yRim + domeH * (1 - (r / rOuter)^2)`. The 0.0.25 crown no longer adds a second `layer == 1` shelf or the extra `0.62 * domeH` lift, so Flint no longer floats and thicker lumps settle into the hollows below. Dome height is also clamped to a fraction of item thickness so thin pieces keep overlapping with no air gaps.
+- Raspberries scale to 0.048 of the barrel opening (down from 0.090), size from the body axis when a leaf or stem stretches the mesh, stay as whole drops, and pack into the same settled dome. Supply Barrel, legacy barrels and overridden `OH_Raspberries` all use this `Visuals.AddItemPile` path.
+- Onions scale to 0.165 of the opening, stay round even though the Onion drop reuses the turnip mesh, and use the settled dome. `OH_Onions` uses the same path when OdinsFoodBarrels barrels are overridden.
+- Turnips scale to 0.210 of the opening from the root body rather than the greens, use a denser settled dome, and fill the opening instead of sitting as a sparse undersized heap. `OH_Turnips` uses the same path.
+- The Rice grain bed adds deterministic low-frequency mounds and fine surface irregularity that taper to zero at the inner rim, so poured rice looks uneven while still meeting the staves cleanly.
+
 ## 0.0.25
 
 Visual follow-up for uniform barrel fills and stencil labels. Prefab names are unchanged.
