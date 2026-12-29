@@ -510,7 +510,7 @@ namespace SupplyBarrels
                 if (!sheaf && !string.Equals(key, "rice", StringComparison.OrdinalIgnoreCase))
                     Visuals.RaiseMoundAboveRim(gameObject, _fill);
                 Visuals.ClampFillToBarrel(gameObject, _fill);
-                if (!sheaf) Visuals.SeatBerryBed(gameObject, _fill, key);
+                if (!sheaf) Visuals.SeatFillBed(gameObject, _fill, key);
             }
             catch (Exception e) { Plugin.Log?.LogWarning($"Barrel fill for {key} failed: {e.Message}"); }
         }

@@ -104,7 +104,7 @@ namespace SupplyBarrels
     {
         public const string PluginGuid = "com.daeth.supplybarrels";
         public const string PluginName = "SupplyBarrels";
-        public const string PluginVersion = "0.0.28";
+        public const string PluginVersion = "0.0.29";
         public const string Category = "Supply Barrels";
         public const string CategoryStacks = "Supply Stacks";
         public const string CategoryTables = "Display Tables";
@@ -1057,7 +1057,7 @@ namespace SupplyBarrels
                     {
                         Visuals.AddItemPile(clone, itemPrefab, VisualScale.Value, openTop, def.Item);
                         var fill = clone.transform.Find(Visuals.HolderName);
-                        if (fill != null) Visuals.SeatBerryBed(clone, fill.gameObject, def.Item);
+                        if (fill != null) Visuals.SeatFillBed(clone, fill.gameObject, def.Item);
                     }
                 }
                 catch (Exception e) { Log.LogWarning($"Could not add top visuals to {def.DisplayName}: {e.Message}"); }

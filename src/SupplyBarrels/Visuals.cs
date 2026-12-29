@@ -60,7 +60,7 @@ namespace SupplyBarrels
                         if (!string.Equals(rt.Def.Item, "rice", StringComparison.OrdinalIgnoreCase))
                             RaiseMoundAboveRim(barrel, fill.gameObject);
                         ClampFillToBarrel(barrel, fill.gameObject);
-                        SeatBerryBed(barrel, fill.gameObject, rt.Def.Item);
+                        SeatFillBed(barrel, fill.gameObject, rt.Def.Item);
                     }
                 }
                 else if (UniformBarrel.IsUniform(barrel))
@@ -443,6 +443,7 @@ namespace SupplyBarrels
                 float px = center.x + slot.X * rimRadius;
                 float pz = center.z + slot.Z * rimRadius;
                 vis.transform.localPosition += new Vector3(px - c0.x, 0f, pz - c0.z);
+                if (IsFlintItem(itemName)) OrientFlintAlongRim(vis, invRoot, center, rimRadius);
                 if (spread)
                 {
                     if (!ClampItemMesh(vis, invRoot, center, rimY, rimRadius - FillMargin, FillFloorY, false))
@@ -540,6 +541,11 @@ namespace SupplyBarrels
                 {
                     // Keep stems and stalks above the barrel floor, and keep the whole mesh inside the staves.
                     ClampItemMesh(placed[i], invRoot, center, rimY, rimRadius - FillMargin, FillFloorY, true);
+                    if (IsFlintItem(itemName))
+                    {
+                        OrientFlintAlongRim(placed[i], invRoot, center, rimRadius);
+                        ClampItemMesh(placed[i], invRoot, center, rimY, rimRadius - FillMargin, FillFloorY, true);
+                    }
                     if (TryGetLocalBounds(placed[i], invRoot, out var seated)) bounds[i] = seated;
                 }
             }
@@ -548,7 +554,7 @@ namespace SupplyBarrels
                 : (wholePile ? $", whole pile spread over the opening ({splitNote})" : (splitNote.Length > 0 ? $" ({splitNote})" : ""));
             Plugin.Log.LogInfo($"SupplyBarrels: {barrel.name} fill: {shape}{(spread ? " spread" : "")}{(continuousDome ? " dome" : "")}, {placed.Count} items, item size {size.x:0.###}x{size.y:0.###}x{size.z:0.###}, scale {scale:0.###}, opening {opening:0.###}{extra}.");
             foreach (var p in parts) if (p != null) UnityEngine.Object.DestroyImmediate(p);
-            if (IsBerryItem(itemName)) SeatBerryBed(barrel, holder, itemName);
+            SeatFillBed(barrel, holder, itemName);
         }
 
         /// <summary>Deterministic 0..1 hash for per-slot jitter.</summary>
@@ -670,7 +676,12 @@ namespace SupplyBarrels
             float limit = rimRadius - FillMargin;
             bool large = IsLargeProduceItem(itemName);
             bool berry = IsBerryItem(itemName);
-            float rOuter = Mathf.Clamp(limit - halfExt * (large ? 0.70f : 0.90f), rimRadius * (large ? 0.36f : 0.48f), limit - 0.008f);
+            bool flint = IsFlintItem(itemName);
+            // 0.0.29: Flint flakes are long, so the 0.90 half-extent pullback left an empty rim ring.
+            // Outer Flint sits closer to the staves; tangential orientation keeps the long axis off the wood.
+            float extPull = large ? 0.70f : (flint ? 0.34f : 0.90f);
+            float minOuter = large ? 0.36f : (flint ? 0.78f : 0.48f);
+            float rOuter = Mathf.Clamp(limit - halfExt * extPull, rimRadius * minOuter, limit - 0.008f);
             float domeH = IsLumpItem(itemName) ? 0.062f : (berry ? 0.054f : 0.050f);
 
             // Area packing: N = openingArea / (itemFootprintArea * packingFactor).
@@ -696,9 +707,15 @@ namespace SupplyBarrels
             {
                 float r = rOuter * Mathf.Sqrt((k + 0.5f) / n);
                 r += (Hash01(k, 21) - 0.5f) * 2f * radialJitter;
-                r = Mathf.Clamp(r, 0f, Mathf.Max(0.01f, limit - halfExt * 0.28f));
+                float inset = flint ? 0.10f : 0.28f;
+                r = Mathf.Clamp(r, 0f, Mathf.Max(0.01f, limit - halfExt * inset));
                 float theta = phase + k * goldenAngle + (Hash01(k, 22) - 0.5f) * 0.16f;
                 float yaw = Hash01(k, 23) * 360f;
+                if (flint && r > rOuter * 0.42f)
+                {
+                    float angDeg = theta * Mathf.Rad2Deg;
+                    yaw = -(angDeg + 90f) + (Hash01(k, 23) - 0.5f) * 22f;
+                }
                 float tilt = (Hash01(k, 24) - 0.5f) * tiltAmp;
                 // Extra tumble so copies do not stand in a soldier formation.
                 tilt += (Hash01(k, 26) - 0.5f) * (large || IsTurnipItem(itemName) ? 10f : 6f);
@@ -717,7 +734,9 @@ namespace SupplyBarrels
         {
             if (IsTinyPackedBerry(itemName)) return 0.76f;
             if (IsBerryItem(itemName)) return 0.80f;
+            if (IsFlintItem(itemName)) return 0.78f;
             if (IsLumpItem(itemName)) return 0.84f;
+            if (IsNailItem(itemName)) return 0.80f;
             if (IsTurnipItem(itemName) || IsOnionItem(itemName)) return 0.86f;
             if (IsLargeProduceItem(itemName)) return 0.90f;
             return 0.90f;
@@ -843,7 +862,7 @@ namespace SupplyBarrels
         private static bool UsesSettledDome(string itemName, Shape shape, bool uprightPlant)
         {
             if (uprightPlant || IsUprightPlant(itemName) || IsCarrotItem(itemName)) return false;
-            if (IsLumpItem(itemName) || KeepRoundProduce(itemName)) return true;
+            if (IsLumpItem(itemName) || KeepRoundProduce(itemName) || IsNailItem(itemName)) return true;
             return shape == Shape.Round;
         }
 
@@ -1009,7 +1028,7 @@ namespace SupplyBarrels
             foreach (var r in rends)
             {
                 if (r == null || !r.enabled) continue;
-                if (IsUnderNamed(r.transform, fill.transform, "sb_berry_bed")) continue;
+                if (IsFillBedRenderer(r.transform, fill.transform)) continue;
                 Bounds wb;
                 if (r is SkinnedMeshRenderer smr) wb = smr.bounds;
                 else { var mf = r.GetComponent<MeshFilter>(); if (mf == null || mf.sharedMesh == null) continue; wb = TransformBounds(mf.sharedMesh.bounds, r.transform.localToWorldMatrix); }
@@ -1041,7 +1060,7 @@ namespace SupplyBarrels
         {
             if (barrel == null || fill == null || !UniformBarrel.IsUniform(barrel)) return;
             if (fill.transform.Find("sb_rice_bed") != null) return;
-            // Berry beds are reseated after clamp so the bumpy dome still meets the floor and sits under the berries.
+            // Fill beds are reseated after clamp so the bumpy dome still meets the floor and sits under the items.
             var invRoot = barrel.transform.worldToLocalMatrix;
             float rimY = UniformBarrel.Height;
             float limit = UniformBarrel.InnerRadius - FillMargin;
@@ -1077,6 +1096,52 @@ namespace SupplyBarrels
         private static bool IsUprightPlant(string itemName) =>
             string.Equals(itemName, "Thistle", StringComparison.OrdinalIgnoreCase)
             || string.Equals(itemName, "Dandelion", StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsFlintItem(string itemName) =>
+            ItemIs(itemName, "Flint", "$item_flint") || NameHas(itemName, "flint");
+
+        private static bool IsNailItem(string itemName)
+        {
+            if (string.IsNullOrEmpty(itemName)) return false;
+            if (ItemIs(itemName, "BronzeNails", "$item_bronzenails") || ItemIs(itemName, "IronNails", "$item_ironnails")) return true;
+            return NameHas(itemName, "nail");
+        }
+
+        private static bool IsFillBedRenderer(Transform t, Transform fill) =>
+            IsUnderNamed(t, fill, "sb_fill_bed") || IsUnderNamed(t, fill, "sb_berry_bed");
+
+        /// <summary>
+        /// 0.0.29: outer Flint flakes turn so the long axis follows the rim. A radial flake
+        /// used to poke the staves and ClampItemMesh yanked the whole piece into the centre.
+        /// </summary>
+        private static void OrientFlintAlongRim(GameObject vis, Matrix4x4 invRoot, Vector3 center, float rimRadius)
+        {
+            if (vis == null || !TryMeasureItemMesh(vis, invRoot, out var start)) return;
+            float cx = start.Bounds.center.x - center.x;
+            float cz = start.Bounds.center.z - center.z;
+            float r = Mathf.Sqrt(cx * cx + cz * cz);
+            if (r < rimRadius * 0.34f) return;
+
+            Quaternion orig = vis.transform.localRotation;
+            Vector3 keep = start.Bounds.center;
+            float best = start.MaxRadius;
+            Quaternion bestRot = orig;
+            for (int i = 1; i < 12; i++)
+            {
+                vis.transform.localRotation = Quaternion.Euler(0f, i * 15f, 0f) * orig;
+                if (!TryMeasureItemMesh(vis, invRoot, out var trial)) continue;
+                vis.transform.localPosition += new Vector3(keep.x - trial.Bounds.center.x, 0f, keep.z - trial.Bounds.center.z);
+                if (!TryMeasureItemMesh(vis, invRoot, out trial)) continue;
+                if (trial.MaxRadius < best)
+                {
+                    best = trial.MaxRadius;
+                    bestRot = vis.transform.localRotation;
+                }
+            }
+            vis.transform.localRotation = bestRot;
+            if (TryMeasureItemMesh(vis, invRoot, out var done))
+                vis.transform.localPosition += new Vector3(keep.x - done.Bounds.center.x, 0f, keep.z - done.Bounds.center.z);
+        }
 
         /// <summary>Stand a plant so the wider head / flower sits above the stem.</summary>
         private static void OrientPlantHeadUp(GameObject vis, Transform holder, Matrix4x4 invRoot)
@@ -1750,25 +1815,30 @@ namespace SupplyBarrels
             return new Bounds(Vector3.zero, new Vector3(xs[k], ys[k], zs[k]));
         }
 
-        // ---------------------------------------------------------------- berry bed
+        // ---------------------------------------------------------------- fill bed
 
-        private static readonly Dictionary<string, Material> BerryBedMats = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, Material> FillBedMats = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, Texture2D> FillBedTextures = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Keep the 0.0.28 berry-bed entry point; 0.0.29 seats a universal deeper-layer bed.</summary>
+        internal static void SeatBerryBed(GameObject barrel, GameObject fill, string itemName) => SeatFillBed(barrel, fill, itemName);
 
         /// <summary>
-        /// 0.0.27: tiny berries, especially raspberries, sit on a solid bumpy berry-coloured dome so
-        /// the wooden floor never shows through and no berry floats over an empty barrel. The bed
-        /// reuses the rice-bed organic dome, tapers to the inner staves, and stays just beneath the
-        /// berry surface so Cloudberries keep their 0.0.26 look.
-        /// 0.0.28: the bed rises to the berry equators / bottom halves, uses a bright berry-matched
-        /// albedo, and fills the gaps between cheek-to-cheek packed berries.
+        /// 0.0.29: every item-pile barrel gets a domed, shaded, speckled deeper layer of that item
+        /// under the visible top copies. Rice, sheaves and liquids keep their own full-coverage fills.
+        /// The 0.0.28 berry bed cloned the item shader, then multiplied a dark _Color by dark vertex
+        /// colours and left bump maps on a mesh with no UVs, which crushed the bed toward black.
+        /// This bed follows Rice's lit setup: item shader, white _Color, speckled _MainTex, no vertex
+        /// colours, cleared bump maps, upward normals and planar UVs.
         /// </summary>
-        internal static void SeatBerryBed(GameObject barrel, GameObject fill, string itemName)
+        internal static void SeatFillBed(GameObject barrel, GameObject fill, string itemName)
         {
-            if (barrel == null || fill == null || !IsBerryItem(itemName)) return;
+            if (barrel == null || fill == null) return;
+            if (SkipFillBed(fill, itemName)) return;
             try
             {
-                var old = fill.transform.Find("sb_berry_bed");
-                if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
+                DestroyNamedChild(fill.transform, "sb_fill_bed");
+                DestroyNamedChild(fill.transform, "sb_berry_bed");
 
                 var invRoot = barrel.transform.worldToLocalMatrix;
                 float rimY = UniformBarrel.Height;
@@ -1794,62 +1864,96 @@ namespace SupplyBarrels
                 }
 
                 float holderLift = fill.transform.localPosition.y;
-                var berries = new List<ItemMeshMeasure>();
+                if (IsFlintItem(itemName))
+                {
+                    float limit = rimRadius - FillMargin;
+                    foreach (Transform child in fill.transform)
+                    {
+                        if (child == null || child.name != "sb_item_visual") continue;
+                        OrientFlintAlongRim(child.gameObject, invRoot, center, rimRadius);
+                        ClampItemMesh(child.gameObject, invRoot, center, rimY, limit, floorY, true);
+                    }
+                }
+                var items = new List<ItemMeshMeasure>();
                 foreach (Transform child in fill.transform)
                 {
                     if (child == null || child.name != "sb_item_visual") continue;
-                    if (TryMeasureItemMesh(child.gameObject, invRoot, out var m)) berries.Add(m);
+                    if (TryMeasureItemMesh(child.gameObject, invRoot, out var m)) items.Add(m);
                 }
-                if (berries.Count == 0) return;
+                if (items.Count == 0) return;
 
-                float bedR = rimRadius * 0.99f;
+                float bedR = rimRadius * 0.995f;
                 float opening = rimRadius * 2f;
                 float domeH = 0.14f * opening;
                 float bedEdgeY = openTop ? rimY - 0.055f * rimRadius : rimY + 0.01f;
 
-                // Fit the dome under the berry equators / bottom halves so gaps fill without covering tops.
+                // Fit the dome under the visible layer's lower halves / equators so gaps fill
+                // without covering tops. Tall pieces such as carrots use a lower nestle so the
+                // bed does not swallow the bodies.
                 float equatorSum = 0f;
                 int equatorN = 0;
                 float topLimit = float.PositiveInfinity;
-                foreach (var m in berries)
+                foreach (var m in items)
                 {
                     float x = m.Bounds.center.x - center.x;
                     float z = m.Bounds.center.z - center.z;
                     float q = Mathf.Clamp01((x * x + z * z) / Mathf.Max(bedR * bedR, 0.0001f));
                     float surface = domeH * (1f - q) + RiceBump(x, z, bedR, domeH);
                     float height = Mathf.Max(0.008f, m.MaxY - m.MinY);
-                    float equator = m.MinY + 0.46f * height;
+                    float nestle = height > 0.14f ? 0.26f : 0.46f;
+                    float equator = m.MinY + nestle * height;
                     equatorSum += equator - surface;
                     equatorN++;
-                    topLimit = Mathf.Min(topLimit, m.MinY + 0.78f * height - surface);
+                    topLimit = Mathf.Min(topLimit, m.MinY + 0.72f * height - surface);
                 }
                 if (equatorN > 0) bedEdgeY = equatorSum / equatorN;
                 if (!float.IsInfinity(topLimit) && bedEdgeY > topLimit) bedEdgeY = topLimit;
 
-                // Keep the crown from sinking through the floor after the mound is raised,
-                // without lifting the bed over the berry tops.
                 float peak = bedEdgeY + domeH + RiceBump(0f, 0f, bedR, domeH);
                 float minPeak = floorY + 0.045f;
                 if (peak < minPeak) bedEdgeY += minPeak - peak;
                 if (!float.IsInfinity(topLimit) && bedEdgeY > topLimit) bedEdgeY = topLimit;
 
                 float skirt = Mathf.Max(0.08f, bedEdgeY - floorY + 0.04f);
-                var bed = new GameObject("sb_berry_bed");
+                var bed = new GameObject("sb_fill_bed");
                 bed.transform.SetParent(fill.transform, false);
                 bed.layer = fill.layer;
                 var bedMesh = MakeDome(bedR, domeH, skirt, true);
-                VaryBerryBedColors(bedMesh, itemName);
                 bed.AddComponent<MeshFilter>().sharedMesh = bedMesh;
-                bed.AddComponent<MeshRenderer>().sharedMaterial = BerryBedMaterial(fill, itemName);
+                bed.AddComponent<MeshRenderer>().sharedMaterial = FillBedMaterial(fill, itemName);
                 bed.transform.localPosition = new Vector3(center.x, bedEdgeY - holderLift, center.z);
 
-                NestleBerriesIntoBed(fill, invRoot, center, bedR, domeH, bedEdgeY);
-                Plugin.Log?.LogInfo($"SupplyBarrels: {barrel.name} berry bed ({itemName}): radius {bedR:0.###}, dome {domeH:0.###}, edge {bedEdgeY:0.###}, berries {berries.Count}.");
+                if (IsBerryItem(itemName)) NestleBerriesIntoBed(fill, invRoot, center, bedR, domeH, bedEdgeY);
+                Plugin.Log?.LogInfo($"SupplyBarrels: {barrel.name} fill bed ({itemName}): radius {bedR:0.###}, dome {domeH:0.###}, edge {bedEdgeY:0.###}, items {items.Count}.");
             }
             catch (Exception e)
             {
-                Plugin.Log?.LogWarning($"SupplyBarrels: berry bed for {itemName} failed: {e.Message}");
+                Plugin.Log?.LogWarning($"SupplyBarrels: fill bed for {itemName} failed: {e.Message}");
             }
+        }
+
+        private static bool SkipFillBed(GameObject fill, string itemName)
+        {
+            if (fill != null && fill.transform.Find("sb_rice_bed") != null) return true;
+            if (string.Equals(itemName, "rice", StringComparison.OrdinalIgnoreCase)) return true;
+            if (IsSheafItem(itemName)) return true;
+            return IsLiquidFillItem(itemName);
+        }
+
+        private static bool IsLiquidFillItem(string itemName)
+        {
+            if (string.IsNullOrEmpty(itemName)) return false;
+            if (ItemIs(itemName, "water_bucket", "$item_water_bucket") || NameHas(itemName, "water_bucket")) return true;
+            if (NameHas(itemName, "meadbase")) return false;
+            if (NameHas(itemName, "mead") || NameHas(itemName, "barleywine") || NameHas(itemName, "potion")) return true;
+            return false;
+        }
+
+        private static void DestroyNamedChild(Transform parent, string name)
+        {
+            if (parent == null) return;
+            var old = parent.Find(name);
+            if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
         }
 
         /// <summary>Drop any berry that still floats above the bumpy bed so it nestles into the surface.</summary>
@@ -1871,112 +1975,308 @@ namespace SupplyBarrels
             }
         }
 
-        private static Material BerryBedMaterial(GameObject fill, string itemName)
+        private static Material FillBedMaterial(GameObject fill, string itemName)
         {
-            string key = itemName ?? "berry";
-            if (BerryBedMats.TryGetValue(key, out var cached) && cached != null) return cached;
+            string key = string.IsNullOrEmpty(itemName) ? "item" : itemName;
+            if (FillBedMats.TryGetValue(key, out var cached) && cached != null) return cached;
 
-            Material src = null;
-            foreach (var r in fill.GetComponentsInChildren<Renderer>(true))
-            {
-                if (r == null || IsUnderNamed(r.transform, fill.transform, "sb_berry_bed")) continue;
-                if ((r is MeshRenderer || r is SkinnedMeshRenderer) && r.sharedMaterial != null)
-                {
-                    src = r.sharedMaterial;
-                    break;
-                }
-            }
-
-            Color tint = SampleBerryTint(fill, src, itemName);
+            Material src = FindFillBedShaderSource(fill);
+            Texture2D tex = FillBedTexture(fill, itemName);
             Material m;
             if (src != null) m = new Material(src);
-            else m = new Material(Shader.Find("Standard"));
-            m.name = "sb_berry_bed_" + key;
+            else m = new Material(Shader.Find("Standard") ?? Shader.Find("Diffuse"));
+            m.name = "sb_fill_bed_" + key;
+
             foreach (var prop in new[] { "_MainTex", "_DiffuseTex", "_BaseMap" })
-                if (m.HasProperty(prop)) m.SetTexture(prop, Texture2D.whiteTexture);
-            if (m.HasProperty("_Color")) m.SetColor("_Color", tint);
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", tint);
+                if (m.HasProperty(prop)) m.SetTexture(prop, tex != null ? (Texture)tex : Texture2D.whiteTexture);
+            // Rice lights cleanly with a white MainTex and a bright _Color. Put the speckled
+            // palette in the texture and keep _Color white so the bed is not crushed.
+            Color lit = Color.white;
+            if (m.HasProperty("_Color")) m.SetColor("_Color", lit);
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", lit);
             if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Color.black);
             if (m.HasProperty("_EmissiveColor")) m.SetColor("_EmissiveColor", Color.black);
             m.DisableKeyword("_EMISSION");
-            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
-            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.12f);
-            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.12f);
-            BerryBedMats[key] = m;
+            foreach (var bump in new[] { "_BumpMap", "_NormalMap", "_BumpTex" })
+                if (m.HasProperty(bump)) m.SetTexture(bump, null);
+            m.DisableKeyword("_NORMALMAP");
+            if (m.HasProperty("_MetallicGlossMap")) m.SetTexture("_MetallicGlossMap", null);
+            m.DisableKeyword("_METALLICGLOSSMAP");
+            bool metal = IsNailItem(itemName) || NameHas(itemName, "bronze") || NameHas(itemName, "iron")
+                || NameHas(itemName, "copper") || NameHas(itemName, "silver") || NameHas(itemName, "blackmetal");
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metal ? 0.22f : 0f);
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", metal ? 0.28f : 0.18f);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", metal ? 0.28f : 0.18f);
+            FillBedMats[key] = m;
             return m;
         }
 
-        private static Color SampleBerryTint(GameObject fill, Material src, string itemName)
+        private static Material FindFillBedShaderSource(GameObject fill)
         {
-            Color sampled = BerryPalette(itemName);
-            bool got = false;
+            Material src = FirstMeshMaterial(fill, skipBeds: true);
+            if (src != null && src.shader != null) return src;
             try
             {
-                if (src != null)
+                var rice = Plugin.FindItemPrefab("rice");
+                src = FirstMeshMaterial(rice, skipBeds: false);
+                if (src != null && src.shader != null) return src;
+            }
+            catch (Exception) { }
+            return src;
+        }
+
+        private static Material FirstMeshMaterial(GameObject go, bool skipBeds)
+        {
+            if (go == null) return null;
+            foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                if (skipBeds && IsFillBedRenderer(r.transform, go.transform)) continue;
+                if ((r is MeshRenderer || r is SkinnedMeshRenderer) && r.sharedMaterial != null)
+                    return r.sharedMaterial;
+            }
+            return null;
+        }
+
+        private static Texture2D FillBedTexture(GameObject fill, string itemName)
+        {
+            string key = string.IsNullOrEmpty(itemName) ? "item" : itemName;
+            if (FillBedTextures.TryGetValue(key, out var cached) && cached != null) return cached;
+            const int size = 256;
+            Color[] tones = SampleFillBedTones(fill, itemName);
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.name = "sb_fill_bed_tex_" + key;
+            tex.wrapMode = TextureWrapMode.Repeat;
+            tex.filterMode = FilterMode.Bilinear;
+            tex.anisoLevel = 2;
+            var pixels = new Color[size * size];
+            PaintFillBedTexture(pixels, size, tones, itemName);
+            tex.SetPixels(pixels);
+            tex.Apply(false, false);
+            FillBedTextures[key] = tex;
+            return tex;
+        }
+
+        /// <summary>Deep crevice, shaded base, midtone body, soft highlight.</summary>
+        private static Color[] SampleFillBedTones(GameObject fill, string itemName)
+        {
+            var samples = new List<Color>();
+            CollectIconSamples(itemName, samples);
+            CollectFillTextureSamples(fill, samples);
+            Color fallback = FillBedFallback(itemName);
+            Color mid = fallback;
+            if (samples.Count > 0)
+            {
+                samples.Sort((a, b) => Luma(a).CompareTo(Luma(b)));
+                mid = samples[samples.Count / 2];
+                Color avg = Color.black;
+                foreach (var c in samples) avg += c;
+                avg /= samples.Count;
+                mid = Color.Lerp(avg, mid, 0.35f);
+            }
+            mid = Color.Lerp(mid, fallback, samples.Count > 8 ? 0.28f : 0.62f);
+            mid.a = 1f;
+            // Keep the interior layer readable in torch/ambient light: not crushed, not neon.
+            float luma = Luma(mid);
+            if (luma < 0.30f) mid = Color.Lerp(mid, Color.white, 0.28f);
+            if (luma > 0.82f) mid = Color.Lerp(mid, fallback, 0.35f);
+            mid.r = Mathf.Clamp01(mid.r);
+            mid.g = Mathf.Clamp01(mid.g);
+            mid.b = Mathf.Clamp01(mid.b);
+
+            Color crevice = ScaleRgb(mid, 0.42f);
+            Color shaded = ScaleRgb(mid, 0.68f);
+            Color body = mid;
+            Color highlight = Color.Lerp(mid, Color.white, 0.28f);
+            highlight = ScaleRgb(highlight, 1.06f);
+            return new[] { crevice, shaded, body, highlight };
+        }
+
+        private static void CollectIconSamples(string itemName, List<Color> samples)
+        {
+            try
+            {
+                var prefab = Plugin.FindItemPrefab(itemName);
+                var drop = prefab != null ? prefab.GetComponent<ItemDrop>() : null;
+                Sprite icon = null;
+                var icons = drop?.m_itemData?.m_shared?.m_icons;
+                if (icons != null && icons.Length > 0) icon = icons[0];
+                if (icon == null || icon.texture == null) return;
+                Texture2D readable = MakeReadableTexture(icon.texture);
+                if (readable == null) return;
+                Rect tr = icon.textureRect;
+                int x0 = Mathf.Clamp(Mathf.FloorToInt(tr.x), 0, readable.width - 1);
+                int y0 = Mathf.Clamp(Mathf.FloorToInt(tr.y), 0, readable.height - 1);
+                int x1 = Mathf.Clamp(Mathf.CeilToInt(tr.xMax), x0 + 1, readable.width);
+                int y1 = Mathf.Clamp(Mathf.CeilToInt(tr.yMax), y0 + 1, readable.height);
+                int stepX = Mathf.Max(1, (x1 - x0) / 12);
+                int stepY = Mathf.Max(1, (y1 - y0) / 12);
+                for (int y = y0; y < y1; y += stepY)
+                    for (int x = x0; x < x1; x += stepX)
+                    {
+                        Color c = readable.GetPixel(x, y);
+                        if (c.a < 0.35f) continue;
+                        if (Luma(c) < 0.04f) continue;
+                        samples.Add(c);
+                    }
+                if (readable != icon.texture) UnityEngine.Object.DestroyImmediate(readable);
+            }
+            catch (Exception) { }
+        }
+
+        private static void CollectFillTextureSamples(GameObject fill, List<Color> samples)
+        {
+            if (fill == null) return;
+            try
+            {
+                foreach (var r in fill.GetComponentsInChildren<Renderer>(true))
                 {
-                    if (src.HasProperty("_Color")) { sampled = src.GetColor("_Color"); got = true; }
-                    else if (src.HasProperty("_BaseColor")) { sampled = src.GetColor("_BaseColor"); got = true; }
+                    if (r == null || IsFillBedRenderer(r.transform, fill.transform)) continue;
+                    var mat = r.sharedMaterial;
+                    if (mat == null) continue;
+                    if (mat.HasProperty("_Color"))
+                    {
+                        Color tint = mat.GetColor("_Color");
+                        if (Luma(tint) > 0.08f && Luma(tint) < 0.98f) samples.Add(tint);
+                    }
                     Texture tex = null;
                     foreach (var prop in new[] { "_MainTex", "_DiffuseTex", "_BaseMap" })
-                        if (src.HasProperty(prop) && src.GetTexture(prop) != null) { tex = src.GetTexture(prop); break; }
-                    if (tex is Texture2D t2d && t2d.isReadable)
-                    {
-                        Color avg = AverageTexture(t2d);
-                        if (avg.maxColorComponent > 0.04f) { sampled = avg; got = true; }
-                    }
+                        if (mat.HasProperty(prop) && mat.GetTexture(prop) != null) { tex = mat.GetTexture(prop); break; }
+                    Texture2D readable = MakeReadableTexture(tex);
+                    if (readable == null) continue;
+                    int stepX = Mathf.Max(1, readable.width / 12), stepY = Mathf.Max(1, readable.height / 12);
+                    for (int y = 0; y < readable.height; y += stepY)
+                        for (int x = 0; x < readable.width; x += stepX)
+                        {
+                            Color c = readable.GetPixel(x, y);
+                            if (c.a < 0.25f || Luma(c) < 0.04f) continue;
+                            samples.Add(c);
+                        }
+                    if (readable != tex) UnityEngine.Object.DestroyImmediate(readable);
+                    if (samples.Count > 80) break;
                 }
             }
             catch (Exception) { }
-
-            Color palette = BerryPalette(itemName);
-            float sat = sampled.maxColorComponent - Mathf.Min(sampled.r, Mathf.Min(sampled.g, sampled.b));
-            // White item tints and unreadably dark samples made the 0.0.27 bed read as muddy floor.
-            if (!got || sampled.maxColorComponent < 0.16f || (sampled.maxColorComponent > 0.90f && sat < 0.12f))
-                sampled = palette;
-            Color mixed = Color.Lerp(sampled, palette, 0.62f);
-            mixed.r = Mathf.Clamp01(mixed.r * 0.96f);
-            mixed.g = Mathf.Clamp01(mixed.g * 0.96f);
-            mixed.b = Mathf.Clamp01(mixed.b * 0.96f);
-            mixed.a = 1f;
-            if (mixed.maxColorComponent < palette.maxColorComponent * 0.82f)
-                mixed = Color.Lerp(mixed, palette, 0.55f);
-            return mixed;
         }
 
-        private static Color AverageTexture(Texture2D tex)
+        private static Texture2D MakeReadableTexture(Texture tex)
         {
-            int w = tex.width, h = tex.height;
-            int stepX = Mathf.Max(1, w / 16), stepY = Mathf.Max(1, h / 16);
-            Color sum = Color.black; int n = 0;
-            for (int y = 0; y < h; y += stepY)
-                for (int x = 0; x < w; x += stepX)
-                {
-                    Color c = tex.GetPixel(x, y);
-                    if (c.a < 0.2f) continue;
-                    sum += c; n++;
-                }
-            return n > 0 ? sum / n : Color.white;
-        }
-
-        /// <summary>Subtle per-vertex albedo variation so the berry bed reads as packed fruit rather than a flat fill.</summary>
-        private static void VaryBerryBedColors(Mesh mesh, string itemName)
-        {
-            if (mesh == null) return;
-            var verts = mesh.vertices;
-            if (verts == null || verts.Length == 0) return;
-            Color baseCol = BerryPalette(itemName);
-            var cols = new Color[verts.Length];
-            for (int i = 0; i < verts.Length; i++)
+            if (tex == null) return null;
+            if (tex is Texture2D t2d && t2d.isReadable) return t2d;
+            try
             {
-                float n = Hash01(i, 71);
-                float shade = 0.88f + n * 0.18f;
-                cols[i] = new Color(
-                    Mathf.Clamp01(baseCol.r * shade),
-                    Mathf.Clamp01(baseCol.g * (0.90f + Hash01(i, 72) * 0.16f)),
-                    Mathf.Clamp01(baseCol.b * (0.90f + Hash01(i, 73) * 0.16f)),
-                    1f);
+                if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return null;
+                int w = Mathf.Clamp(tex.width, 4, 256);
+                int h = Mathf.Clamp(tex.height, 4, 256);
+                var rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32);
+                var prev = RenderTexture.active;
+                Graphics.Blit(tex, rt);
+                RenderTexture.active = rt;
+                var copy = new Texture2D(w, h, TextureFormat.RGBA32, false);
+                copy.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+                copy.Apply(false, false);
+                RenderTexture.active = prev;
+                RenderTexture.ReleaseTemporary(rt);
+                return copy;
             }
-            mesh.colors = cols;
+            catch (Exception) { return tex as Texture2D; }
+        }
+
+        private enum SpeckleKind { Berry, Pebble, Metal, Bone, Organic }
+
+        private static SpeckleKind SpeckleKindOf(string itemName)
+        {
+            if (IsBerryItem(itemName) || NameHas(itemName, "berry")) return SpeckleKind.Berry;
+            if (IsNailItem(itemName) || NameHas(itemName, "bronze") || NameHas(itemName, "iron")
+                || NameHas(itemName, "copper") || NameHas(itemName, "silver") || NameHas(itemName, "flametal")
+                || NameHas(itemName, "blackmetal")) return SpeckleKind.Metal;
+            if (NameHas(itemName, "bone") || ItemIs(itemName, "BoneFragments", "$item_bonefragments")) return SpeckleKind.Bone;
+            if (IsFlintItem(itemName) || IsLumpItem(itemName) || NameHas(itemName, "stone") || NameHas(itemName, "ore"))
+                return SpeckleKind.Pebble;
+            return SpeckleKind.Organic;
+        }
+
+        private static void PaintFillBedTexture(Color[] pixels, int size, Color[] tones, string itemName)
+        {
+            Color crevice = tones[0], shaded = tones[1], body = tones[2], highlight = tones[3];
+            int seed = (itemName ?? "item").GetHashCode();
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float n = Hash01(x + y * size, seed);
+                    Color c = Color.Lerp(shaded, body, 0.35f + n * 0.40f);
+                    pixels[y * size + x] = c;
+                }
+
+            SpeckleKind kind = SpeckleKindOf(itemName);
+            int count = kind == SpeckleKind.Berry ? 420 : (kind == SpeckleKind.Metal ? 280 : 220);
+            float minR = kind == SpeckleKind.Berry ? 2.2f : (kind == SpeckleKind.Metal ? 2.6f : 4.0f);
+            float maxR = kind == SpeckleKind.Berry ? 5.4f : (kind == SpeckleKind.Metal ? 7.5f : 11.5f);
+            for (int i = 0; i < count; i++)
+            {
+                float cx = Hash01(i, seed + 11) * size;
+                float cy = Hash01(i, seed + 19) * size;
+                float rx = minR + Hash01(i, seed + 23) * (maxR - minR);
+                float ry = rx * (kind == SpeckleKind.Metal || kind == SpeckleKind.Bone
+                    ? 0.28f + Hash01(i, seed + 29) * 0.35f
+                    : 0.62f + Hash01(i, seed + 29) * 0.50f);
+                float yaw = Hash01(i, seed + 31) * Mathf.PI;
+                float ca = Mathf.Cos(yaw), sa = Mathf.Sin(yaw);
+                int pad = Mathf.CeilToInt(Mathf.Max(rx, ry) + 2f);
+                int x0 = Mathf.FloorToInt(cx) - pad, x1 = Mathf.CeilToInt(cx) + pad;
+                int y0 = Mathf.FloorToInt(cy) - pad, y1 = Mathf.CeilToInt(cy) + pad;
+                Color speckle = Color.Lerp(body, highlight, Hash01(i, seed + 37) * 0.70f);
+                if (kind == SpeckleKind.Metal)
+                    speckle = Color.Lerp(speckle, new Color(0.72f, 0.74f, 0.78f, 1f), 0.22f);
+                for (int y = y0; y <= y1; y++)
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        int px = (x % size + size) % size;
+                        int py = (y % size + size) % size;
+                        float dx = x - cx, dy = y - cy;
+                        float lx = dx * ca + dy * sa;
+                        float ly = -dx * sa + dy * ca;
+                        float e = (lx * lx) / Mathf.Max(rx * rx, 0.01f) + (ly * ly) / Mathf.Max(ry * ry, 0.01f);
+                        if (e > 1.15f) continue;
+                        float radial = Mathf.Clamp01(1f - e);
+                        float shade = 0.55f + 0.45f * radial;
+                        Color lit = ScaleRgb(speckle, shade);
+                        int idx = py * size + px;
+                        pixels[idx] = Color.Lerp(pixels[idx], lit, 0.55f + 0.35f * radial);
+                    }
+            }
+
+            // Dark AO crevices between packed pieces.
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    int idx = y * size + x;
+                    float n = Hash01(x * 3 + y * 7, seed + 41);
+                    float pit = Hash01(x * 13 + y * 5, seed + 43);
+                    if (pit > 0.78f) pixels[idx] = Color.Lerp(pixels[idx], crevice, 0.35f + n * 0.25f);
+                    else pixels[idx] = Color.Lerp(pixels[idx], shaded, 0.08f);
+                    pixels[idx].a = 1f;
+                }
+        }
+
+        private static Color FillBedFallback(string itemName)
+        {
+            if (IsBerryItem(itemName)) return BerryPalette(itemName);
+            if (IsFlintItem(itemName)) return new Color(0.46f, 0.50f, 0.56f, 1f);
+            if (ItemIs(itemName, "BronzeNails", "$item_bronzenails") || NameHas(itemName, "bronze")) return new Color(0.62f, 0.42f, 0.22f, 1f);
+            if (ItemIs(itemName, "IronNails", "$item_ironnails") || NameHas(itemName, "ironnail")) return new Color(0.52f, 0.54f, 0.58f, 1f);
+            if (IsNailItem(itemName)) return new Color(0.55f, 0.56f, 0.58f, 1f);
+            if (NameHas(itemName, "bone")) return new Color(0.78f, 0.74f, 0.64f, 1f);
+            if (ItemIs(itemName, "Resin", "$item_resin") || NameHas(itemName, "resin")) return new Color(0.78f, 0.52f, 0.16f, 1f);
+            if (ItemIs(itemName, "Honey", "$item_honey") || NameHas(itemName, "honey")) return new Color(0.86f, 0.64f, 0.18f, 1f);
+            if (ItemIs(itemName, "Carrot", "$item_carrot") || NameHas(itemName, "carrot")) return new Color(0.86f, 0.42f, 0.12f, 1f);
+            if (ItemIs(itemName, "Onion", "$item_onion")) return new Color(0.78f, 0.70f, 0.42f, 1f);
+            if (NameHas(itemName, "tomato")) return new Color(0.74f, 0.16f, 0.12f, 1f);
+            if (NameHas(itemName, "pumpkin")) return new Color(0.86f, 0.46f, 0.10f, 1f);
+            if (ItemIs(itemName, "GreydwarfEye", "$item_greydwarfeye") || NameHas(itemName, "greydwarf")) return new Color(0.62f, 0.70f, 0.42f, 1f);
+            if (NameHas(itemName, "coal")) return new Color(0.22f, 0.22f, 0.24f, 1f);
+            if (NameHas(itemName, "stone")) return new Color(0.50f, 0.50f, 0.48f, 1f);
+            return new Color(0.58f, 0.50f, 0.40f, 1f);
         }
 
         private static Color BerryPalette(string itemName)
@@ -1989,6 +2289,13 @@ namespace SupplyBarrels
             if (IsPukeberryItem(itemName)) return new Color(0.46f, 0.24f, 0.58f, 1f);
             return new Color(0.62f, 0.16f, 0.20f, 1f);
         }
+
+        private static float Luma(Color c) => 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+
+        private static Color ScaleRgb(Color c, float s) =>
+            new Color(Mathf.Clamp01(c.r * s), Mathf.Clamp01(c.g * s), Mathf.Clamp01(c.b * s), 1f);
+
+        // ---------------------------------------------------------------- rice
 
         // ---------------------------------------------------------------- rice
 
@@ -2180,9 +2487,11 @@ namespace SupplyBarrels
         {
             int seg = organic ? 36 : 28, rings = organic ? 10 : 6;
             var v = new List<Vector3>();
+            var uv = new List<Vector2>();
             var tris = new List<int>();
             float centreBump = organic ? RiceBump(0f, 0f, r, h) : 0f;
             v.Add(new Vector3(0f, h + centreBump, 0f));
+            uv.Add(new Vector2(0.5f, 0.5f));
             for (int k = 1; k <= rings; k++)
             {
                 float t = (float)k / rings;
@@ -2194,6 +2503,7 @@ namespace SupplyBarrels
                     float x = Mathf.Cos(a) * rr, z = Mathf.Sin(a) * rr;
                     float bump = organic ? RiceBump(x, z, r, h) : 0f;
                     v.Add(new Vector3(x, y + bump, z));
+                    uv.Add(DomeUv(x, z, r));
                 }
             }
             for (int i = 0; i < seg; i++)
@@ -2220,7 +2530,9 @@ namespace SupplyBarrels
             for (int i = 0; i < seg; i++)
             {
                 float a = i * Mathf.PI * 2f / seg;
-                v.Add(new Vector3(Mathf.Cos(a) * r, -skirt, Mathf.Sin(a) * r));
+                float x = Mathf.Cos(a) * r, z = Mathf.Sin(a) * r;
+                v.Add(new Vector3(x, -skirt, z));
+                uv.Add(DomeUv(x, z, r));
             }
             for (int i = 0; i < seg; i++)
             {
@@ -2231,10 +2543,41 @@ namespace SupplyBarrels
             for (int t = skirtTriStart; t < tris.Count; t += 3) { int tmp = tris[t + 1]; tris[t + 1] = tris[t + 2]; tris[t + 2] = tmp; }
             var m = new Mesh { name = "sb_rice_dome" };
             m.SetVertices(v);
+            m.SetUVs(0, uv);
             m.SetTriangles(tris, 0);
             m.RecalculateNormals();
+            EnsureUpwardDomeNormals(m, 1 + rings * seg);
+            m.RecalculateTangents();
             m.RecalculateBounds();
             return m;
+        }
+
+        private static Vector2 DomeUv(float x, float z, float r)
+        {
+            float s = r > 0.0001f ? 0.5f / r : 0.5f;
+            return new Vector2(0.5f + x * s, 0.5f + z * s);
+        }
+
+        /// <summary>Rice's bed lights cleanly because the dome faces up. Flip winding if RecalculateNormals points down.</summary>
+        private static void EnsureUpwardDomeNormals(Mesh mesh, int topVertCount)
+        {
+            if (mesh == null) return;
+            var norms = mesh.normals;
+            if (norms == null || norms.Length == 0) return;
+            int n = Mathf.Min(topVertCount, norms.Length);
+            float y = 0f;
+            for (int i = 0; i < n; i++) y += norms[i].y;
+            if (y >= 0f) return;
+            var tris = mesh.triangles;
+            for (int t = 0; t < tris.Length; t += 3)
+            {
+                int tmp = tris[t + 1];
+                tris[t + 1] = tris[t + 2];
+                tris[t + 2] = tmp;
+            }
+            mesh.triangles = tris;
+            for (int i = 0; i < norms.Length; i++) norms[i] = -norms[i];
+            mesh.normals = norms;
         }
 
         /// <summary>Small elongated grain: stretched octahedron along Z, flattened a bit.</summary>
