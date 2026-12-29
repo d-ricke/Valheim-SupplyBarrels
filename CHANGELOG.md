@@ -2,6 +2,15 @@
 
 All notable changes to SupplyBarrels are listed here. Versions follow the `0.0.x` scheme.
 
+## 0.0.28
+
+Visual follow-up for packed barrel fills. Prefab names are unchanged. Flint, Rice, Bones, Carrots, Honey, Tomatoes, Onions, Greydwarf Eyes, Barley/Flax sheaves, weathered barrel wood and the four-sided stencil labels from 0.0.27 stay as they were.
+
+- Settled round fills now use Vogel golden-angle phyllotaxis instead of concentric rings. Copy count comes from area packing of the measured item footprint, so small items pack cheek-to-cheek and large produce lands at a natural low count, with a mesh cap for tiny berries. The continuous parabola `y(r) = yRim + domeH * (1 - (r / rOuter)^2)` and thin-item thickness clamp stay in place so Flint still sits without floating. Yaw and tilt jitter keep the heap from reading as a soldier formation.
+- Raspberry, Cloudberry and Bukeperry/Pukeperry barrels pack at about 0.76 of berry diameter on a brighter berry-matched dome bed that sits under the berry equators and fills the gaps. Bed colours are rich raspberry crimson, warm cloudberry amber-gold, mossy violet for Bukeperries/Pukeberries, and deep blueberry indigo. Both `Pukeberries` and `Bukeperries` prefab spellings are accepted.
+- Pumpkins and other large produce (`pumpkin`, melon, watermelon, cabbage; seeds excluded) scale to 0.39 of the barrel opening, so a barrel holds a heaped pile of full-sized pumpkins instead of mini-gourds.
+- Turnips scale to 0.25 of the opening on the bulb, tumble sideways so the golden bulbs face out and up at rim height, and pack on the same golden-angle dome.
+
 ## 0.0.27
 
 Visual follow-up for round fills and tiny berries. Prefab names are unchanged. Flint, Resin, Rice, Cloudberries, Guck, Carrots, Barley/Flax sheaves, weathered barrel wood and the four-sided stencil labels from 0.0.26 stay as they were.

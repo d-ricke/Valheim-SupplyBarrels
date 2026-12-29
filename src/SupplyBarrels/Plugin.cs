@@ -104,7 +104,7 @@ namespace SupplyBarrels
     {
         public const string PluginGuid = "com.daeth.supplybarrels";
         public const string PluginName = "SupplyBarrels";
-        public const string PluginVersion = "0.0.27";
+        public const string PluginVersion = "0.0.28";
         public const string Category = "Supply Barrels";
         public const string CategoryStacks = "Supply Stacks";
         public const string CategoryTables = "Display Tables";

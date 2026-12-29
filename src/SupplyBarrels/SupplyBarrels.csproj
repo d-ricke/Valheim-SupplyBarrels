@@ -4,7 +4,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>SupplyBarrels</AssemblyName>
     <RootNamespace>SupplyBarrels</RootNamespace>
-    <Version>0.0.27</Version>
+    <Version>0.0.28</Version>
     <Authors>daeth</Authors>
     <Company>daeth</Company>
     <Copyright>daeth</Copyright>
