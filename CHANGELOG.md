@@ -2,6 +2,14 @@
 
 All notable changes to SupplyBarrels are listed here. Versions follow the `0.0.x` scheme.
 
+## 0.0.27
+
+Visual follow-up for round fills and tiny berries. Prefab names are unchanged. Flint, Resin, Rice, Cloudberries, Guck, Carrots, Barley/Flax sheaves, weathered barrel wood and the four-sided stencil labels from 0.0.26 stay as they were.
+
+- Every `Shape.Round` item now uses the settled continuous parabolic dome, including Greydwarf Eyes, Pumpkins, Tomatoes and modded round produce. The old two-ring spread that left sparse flat rings, hollow pumpkin centres and oversized tomato toppers is no longer the default. Sheaves, rice, liquids, upright plants and carrots keep their specialized layouts.
+- Generic round items scale to 0.22 of the barrel opening (down from 0.32), matching onion/turnip-like packing so tomatoes no longer read as giant melons and pumpkins fill the opening. The innermost dome ring sits close enough to the centre that neighbouring pieces close the crown, while still using at least three copies so no lone piece sticks straight up.
+- Raspberries and the other tiny berries sit on a solid bumpy berry-coloured dome bed, using the same organic rice-bed mesh tapered to the inner staves. The bed is tinted from the item material or a dark berry palette with low gloss, sits just beneath the berry surface so Cloudberries stay solid, and fills the wooden floor. Raspberries scale to 0.070 of the opening and nestle into a deep crimson bed so the barrel reads as brimming full.
+
 ## 0.0.26
 
 Visual follow-up for settled barrel fills. Prefab names are unchanged. Carrots, Barley/Flax sheaves, weathered barrel wood and the four-sided stencil labels from 0.0.25 stay as they were.
