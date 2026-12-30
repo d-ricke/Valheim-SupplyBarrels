@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace SupplyBarrels
 {
@@ -57,10 +58,11 @@ namespace SupplyBarrels
                     var fill = barrel.transform.Find(HolderName);
                     if (fill != null)
                     {
-                        if (!string.Equals(rt.Def.Item, "rice", StringComparison.OrdinalIgnoreCase))
+                        bool liquid = IsLiquidFillItem(rt.Def.Item) || fill.Find("sb_liquid_surface") != null;
+                        if (!liquid && !string.Equals(rt.Def.Item, "rice", StringComparison.OrdinalIgnoreCase))
                             RaiseMoundAboveRim(barrel, fill.gameObject);
-                        ClampFillToBarrel(barrel, fill.gameObject);
-                        SeatFillBed(barrel, fill.gameObject, rt.Def.Item);
+                        if (!liquid) ClampFillToBarrel(barrel, fill.gameObject);
+                        if (!liquid) SeatFillBed(barrel, fill.gameObject, rt.Def.Item);
                     }
                 }
                 else if (UniformBarrel.IsUniform(barrel))
@@ -237,6 +239,13 @@ namespace SupplyBarrels
         {
             if (barrel.transform.Find(HolderName) != null) return;
 
+            string displayName = ItemDisplayName(itemPrefab);
+            if (IsLiquidFillItem(itemName) || IsLiquidFillItem(displayName) || IsLiquidFillItem(itemPrefab != null ? itemPrefab.name : null))
+            {
+                AddLiquidFill(barrel, itemPrefab, scaleMul, openTop, FirstNonEmpty(itemName, itemPrefab != null ? itemPrefab.name : null, displayName));
+                return;
+            }
+
             if (!TryGetWorldBounds(barrel, out var worldBounds))
             {
                 Plugin.Log.LogWarning($"No renderers on barrel {barrel.name}; skipping item visuals.");
@@ -375,7 +384,8 @@ namespace SupplyBarrels
                     // Several copies of an unsplittable pile, poured across the opening. Keep the
                     // natural-scale result (50% floor) instead of crushing each copy to 0.46 of the opening.
                     float horiz = Mathf.Max(size.x, Mathf.Max(size.z, d2));
-                    scale = NaturalScaleForOpening(horiz, opening, LongFitFraction, mul);
+                    float pileFit = (IsNailItem(itemName) || IsFeatherItem(itemName)) ? 0.20f : LongFitFraction;
+                    scale = NaturalScaleForOpening(horiz, opening, pileFit, mul);
                 }
                 layout = BuildSpreadLayout(holder, itemPrefab, parts, fromParts, scale, align, shape, invRoot, rimRadius, false, itemName, uprightPlant, out ringLift, out continuousDome);
                 wholePile = false;
@@ -539,6 +549,180 @@ namespace SupplyBarrels
             Plugin.Log.LogInfo($"SupplyBarrels: {barrel.name} fill: {shape}{(spread ? " spread" : "")}{(continuousDome ? " dome" : "")}, {placed.Count} items, item size {size.x:0.###}x{size.y:0.###}x{size.z:0.###}, fit extent {fitExtent:0.###}, scale {scale:0.###}, opening {opening:0.###}{extra}.");
             foreach (var p in parts) if (p != null) UnityEngine.Object.DestroyImmediate(p);
             SeatFillBed(barrel, holder, itemName);
+        }
+
+        /// <summary>
+        /// 0.0.31: liquids and liquid-in-container items (Water Bucket, Mead Bases, Meads, Milk, Sap, …)
+        /// show a circular tinted surface just inside the rim instead of stacked buckets, bowls or bottles.
+        /// </summary>
+        internal static void AddLiquidFill(GameObject barrel, GameObject itemPrefab, float scaleMul, bool openTop, string itemName)
+        {
+            if (barrel == null || barrel.transform.Find(HolderName) != null) return;
+            if (!TryGetWorldBounds(barrel, out var worldBounds))
+            {
+                Plugin.Log.LogWarning($"No renderers on barrel {barrel.name}; skipping liquid surface.");
+                return;
+            }
+
+            var invRoot = barrel.transform.worldToLocalMatrix;
+            Bounds lb = TransformBounds(worldBounds, invRoot);
+            Vector3 center = lb.center;
+            float rimY = lb.max.y;
+            float rimRadius = Mathf.Max(lb.extents.x, lb.extents.z) * (openTop ? 0.71f : 0.80f);
+            if (UniformBarrel.IsUniform(barrel))
+            {
+                center = new Vector3(0f, center.y, 0f);
+                rimY = UniformBarrel.Height;
+                rimRadius = UniformBarrel.InnerRadius;
+            }
+
+            float waterY = rimY - 0.038f;
+            float radius = Mathf.Max(0.04f, rimRadius - 0.006f);
+            string displayName = ItemDisplayName(itemPrefab);
+            Color tint = LiquidTint(itemName, displayName, itemPrefab);
+            bool water = LooksLikeWater(itemName) || LooksLikeWater(displayName) || LooksLikeWater(itemPrefab != null ? itemPrefab.name : null);
+
+            var holder = new GameObject(HolderName);
+            holder.transform.SetParent(barrel.transform, false);
+            holder.transform.localPosition = Vector3.zero;
+            holder.transform.localRotation = Quaternion.identity;
+            holder.transform.localScale = Vector3.one;
+            holder.layer = barrel.layer;
+
+            var surf = new GameObject("sb_liquid_surface");
+            surf.transform.SetParent(holder.transform, false);
+            surf.layer = barrel.layer;
+            surf.transform.localPosition = new Vector3(center.x, waterY, center.z);
+            surf.AddComponent<MeshFilter>().sharedMesh = WaterBarrel.SharedLiquidDisc(radius);
+            var mr = surf.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = LiquidSurfaceMaterial(barrel, itemName, tint, water);
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            Plugin.Log.LogInfo($"SupplyBarrels: {barrel.name} liquid surface ({itemName}) at local y {waterY:0.###} (rim {rimY:0.###}), radius {radius:0.###}, tint {tint}.");
+        }
+
+        private static readonly Dictionary<string, Material> LiquidMats = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+
+        private static Material LiquidSurfaceMaterial(GameObject barrel, string itemName, Color tint, bool water)
+        {
+            string key = water ? "water" : (string.IsNullOrEmpty(itemName) ? "liquid" : itemName);
+            if (LiquidMats.TryGetValue(key, out var cached) && cached != null) return cached;
+
+            Material src = null;
+            try { src = WaterBarrel.SharedSurfaceMaterial(barrel); }
+            catch (Exception e) { Plugin.Log?.LogWarning($"SupplyBarrels: liquid surface material lookup failed: {e.Message}"); }
+
+            Material m;
+            if (water && src != null) m = src;
+            else
+            {
+                var sh = Shader.Find("Standard") ?? (src != null ? src.shader : null) ?? Shader.Find("Diffuse");
+                m = sh != null ? new Material(sh) : (src != null ? new Material(src) : new Material(Shader.Find("Standard")));
+                m.name = "sb_liquid_" + key;
+                ApplyLiquidTint(m, tint);
+                if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.92f);
+                if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.92f);
+                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
+            }
+            LiquidMats[key] = m;
+            return m;
+        }
+
+        private static void ApplyLiquidTint(Material m, Color tint)
+        {
+            if (m == null) return;
+            tint.a = 1f;
+            if (m.HasProperty("_Color")) m.SetColor("_Color", tint);
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", tint);
+            if (m.HasProperty("_ColorTop")) m.SetColor("_ColorTop", tint);
+            if (m.HasProperty("_ColorBottom")) m.SetColor("_ColorBottom", ScaleRgb(tint, 0.72f));
+            if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", Texture2D.whiteTexture);
+        }
+
+        private static Color LiquidTint(string itemName, string displayName, GameObject itemPrefab)
+        {
+            string key = FirstNonEmpty(itemName, displayName, itemPrefab != null ? itemPrefab.name : null) ?? "";
+            if (LooksLikeWater(itemName) || LooksLikeWater(displayName) || LooksLikeWater(key))
+                return new Color(0.22f, 0.42f, 0.40f, 1f);
+            if (NameHas(key, "milk") || NameHas(displayName, "milk"))
+                return new Color(0.93f, 0.90f, 0.82f, 1f);
+            if (ItemIs(key, "Sap", "$item_sap") || NameHas(key, "sap") && !NameHas(key, "sapling"))
+                return new Color(0.78f, 0.52f, 0.16f, 1f);
+            if (NameHas(key, "poison")) return new Color(0.18f, 0.62f, 0.28f, 1f);
+            if (NameHas(key, "frost")) return new Color(0.42f, 0.78f, 0.88f, 1f);
+            if (NameHas(key, "health") || NameHas(key, "healing")) return new Color(0.72f, 0.22f, 0.16f, 1f);
+            if (NameHas(key, "stamina") || NameHas(key, "tasty")) return new Color(0.86f, 0.64f, 0.18f, 1f);
+            if (NameHas(key, "eitr") || NameHas(key, "magic")) return new Color(0.42f, 0.28f, 0.72f, 1f);
+            if (NameHas(key, "bzerker") || NameHas(key, "berserk")) return new Color(0.70f, 0.18f, 0.14f, 1f);
+            if (EndsWithAny(key, "Wine") || NameHas(key, "barleywine")) return new Color(0.48f, 0.12f, 0.16f, 1f);
+            if (EndsWithAny(key, "Ale", "Beer")) return new Color(0.78f, 0.50f, 0.16f, 1f);
+            if (EndsWithAny(key, "Vinegar")) return new Color(0.82f, 0.74f, 0.42f, 1f);
+            if (EndsWithAny(key, "Broth")) return new Color(0.62f, 0.42f, 0.22f, 1f);
+            if (EndsWithAny(key, "Oil")) return new Color(0.80f, 0.62f, 0.18f, 1f);
+            if (LooksLikeMeadBase(key) || LooksLikeMead(key)) return new Color(0.74f, 0.38f, 0.16f, 1f);
+
+            Color sampled = SampleLiquidIconColor(itemPrefab, key);
+            if (sampled.a > 0f) return sampled;
+            return new Color(0.55f, 0.42f, 0.28f, 1f);
+        }
+
+        private static Color SampleLiquidIconColor(GameObject itemPrefab, string itemName)
+        {
+            try
+            {
+                var drop = itemPrefab != null ? itemPrefab.GetComponent<ItemDrop>() : null;
+                if (drop == null && !string.IsNullOrEmpty(itemName))
+                {
+                    var prefab = Plugin.FindItemPrefab(itemName);
+                    drop = prefab != null ? prefab.GetComponent<ItemDrop>() : null;
+                }
+                Sprite icon = null;
+                var icons = drop?.m_itemData?.m_shared?.m_icons;
+                if (icons != null && icons.Length > 0) icon = icons[0];
+                if (icon == null || icon.texture == null) return new Color(0f, 0f, 0f, 0f);
+                Texture2D readable = MakeReadableTexture(icon.texture);
+                if (readable == null) return new Color(0f, 0f, 0f, 0f);
+                Rect tr = icon.textureRect;
+                int x0 = Mathf.Clamp(Mathf.FloorToInt(tr.x), 0, readable.width - 1);
+                int y0 = Mathf.Clamp(Mathf.FloorToInt(tr.y), 0, readable.height - 1);
+                int x1 = Mathf.Clamp(Mathf.CeilToInt(tr.xMax), x0 + 1, readable.width);
+                int y1 = Mathf.Clamp(Mathf.CeilToInt(tr.yMax), y0 + 1, readable.height);
+                Color sum = Color.black;
+                int n = 0;
+                int stepX = Mathf.Max(1, (x1 - x0) / 10);
+                int stepY = Mathf.Max(1, (y1 - y0) / 10);
+                for (int y = y0; y < y1; y += stepY)
+                    for (int x = x0; x < x1; x += stepX)
+                    {
+                        Color c = readable.GetPixel(x, y);
+                        if (c.a < 0.40f || Luma(c) < 0.08f) continue;
+                        sum += c;
+                        n++;
+                    }
+                if (readable != icon.texture) UnityEngine.Object.DestroyImmediate(readable);
+                if (n == 0) return new Color(0f, 0f, 0f, 0f);
+                Color avg = sum / n;
+                avg.a = 1f;
+                return avg;
+            }
+            catch (Exception) { return new Color(0f, 0f, 0f, 0f); }
+        }
+
+        private static string ItemDisplayName(GameObject itemPrefab)
+        {
+            try
+            {
+                var drop = itemPrefab != null ? itemPrefab.GetComponent<ItemDrop>() : null;
+                return drop?.m_itemData?.m_shared?.m_name;
+            }
+            catch (Exception) { return null; }
+        }
+
+        private static string FirstNonEmpty(params string[] values)
+        {
+            if (values == null) return null;
+            foreach (var v in values)
+                if (!string.IsNullOrEmpty(v)) return v;
+            return null;
         }
 
         /// <summary>Deterministic 0..1 hash for per-slot jitter.</summary>
@@ -722,7 +906,8 @@ namespace SupplyBarrels
             if (IsBerryItem(itemName)) return 0.80f;
             if (IsFlintItem(itemName)) return 0.78f;
             if (IsLumpItem(itemName)) return 0.84f;
-            if (IsNailItem(itemName)) return 0.80f;
+            if (IsNailItem(itemName)) return 0.62f;
+            if (IsFeatherItem(itemName)) return 0.64f;
             if (IsTurnipItem(itemName) || IsOnionItem(itemName)) return 0.86f;
             if (IsLargeProduceItem(itemName)) return 0.90f;
             return 0.90f;
@@ -842,7 +1027,7 @@ namespace SupplyBarrels
         private static bool UsesSettledDome(string itemName, Shape shape, bool uprightPlant)
         {
             if (uprightPlant || IsUprightPlant(itemName) || IsCarrotItem(itemName)) return false;
-            if (IsLumpItem(itemName) || KeepRoundProduce(itemName) || IsNailItem(itemName)) return true;
+            if (IsLumpItem(itemName) || KeepRoundProduce(itemName) || IsNailItem(itemName) || IsFeatherItem(itemName)) return true;
             return shape == Shape.Round;
         }
 
@@ -871,6 +1056,9 @@ namespace SupplyBarrels
 
         private static float FitFraction(Shape shape, string itemName, bool wholePile)
         {
+            // Nails and feathers are large at natural 1.0x, so only a few copies fit. Shrink gently
+            // toward the 0.50 floor so the barrel can pack a brim-full layer.
+            if (IsNailItem(itemName) || IsFeatherItem(itemName)) return 0.20f;
             if (wholePile) return LongFitFraction;
             if (IsBerryItem(itemName) || IsOnionItem(itemName) || IsTurnipItem(itemName) || KeepRoundProduce(itemName))
                 return RoundFitFraction;
@@ -1120,7 +1308,16 @@ namespace SupplyBarrels
 
         private static bool IsUprightPlant(string itemName) =>
             string.Equals(itemName, "Thistle", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(itemName, "Dandelion", StringComparison.OrdinalIgnoreCase);
+            || string.Equals(itemName, "Dandelion", StringComparison.OrdinalIgnoreCase)
+            || NameHas(itemName, "thistle")
+            || NameHas(itemName, "dandelion");
+
+        private static bool IsFeatherItem(string itemName)
+        {
+            if (string.IsNullOrEmpty(itemName)) return false;
+            if (ItemIs(itemName, "Feathers", "$item_feathers")) return true;
+            return NameHas(itemName, "feather") && !NameHas(itemName, "cape") && !NameHas(itemName, "cloak");
+        }
 
         private static bool IsFlintItem(string itemName) =>
             ItemIs(itemName, "Flint", "$item_flint") || NameHas(itemName, "flint");
@@ -1506,7 +1703,11 @@ namespace SupplyBarrels
                 : (mat.HasProperty("_Smoothness") ? mat.GetFloat("_Smoothness") : 0.2f);
             bool cutout = MaterialUsesCutout(mat);
 
-            Shader lit = Shader.Find("Custom/Piece") ?? Shader.Find("Standard") ?? Shader.Find("Diffuse");
+            // Alpha-cutout foliage (Carrot / Turnip greens) must stay on Standard cutout.
+            // Opaque Custom/Piece drops the leaf margins and paints them as solid black quads.
+            Shader lit = cutout
+                ? (Shader.Find("Standard") ?? Shader.Find("Custom/Piece") ?? Shader.Find("Diffuse"))
+                : (Shader.Find("Custom/Piece") ?? Shader.Find("Standard") ?? Shader.Find("Diffuse"));
             Material clean = lit != null ? new Material(lit) : new Material(mat);
             clean.name = "sb_sanitized_" + (mat.name ?? "mat");
             if (clean.HasProperty("_MainTex") && mainTex != null) clean.SetTexture("_MainTex", mainTex);
@@ -1525,18 +1726,14 @@ namespace SupplyBarrels
             if (clean.HasProperty("_Smoothness")) clean.SetFloat("_Smoothness", gloss);
 
             if (cutout)
-            {
-                if (clean.HasProperty("_Cutoff")) clean.SetFloat("_Cutoff", cutoff > 0.01f ? cutoff : 0.5f);
-                clean.EnableKeyword("_ALPHATEST_ON");
-                clean.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
-            }
+                ConfigureStandardCutout(clean, cutoff > 0.01f ? cutoff : 0.5f);
             else
             {
                 if (clean.HasProperty("_Cutoff")) clean.SetFloat("_Cutoff", 0f);
                 clean.DisableKeyword("_ALPHATEST_ON");
                 clean.DisableKeyword("_ALPHABLEND_ON");
                 clean.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-                clean.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Geometry;
+                clean.renderQueue = (int)RenderQueue.Geometry;
             }
 
             DisableWindAndFade(clean);
@@ -1573,11 +1770,93 @@ namespace SupplyBarrels
                 || shader.IndexOf("Standard (", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
+        /// <summary>
+        /// Unity Standard alpha-cutout setup. Used for leafy greens so transparent leaf margins
+        /// stay punched out after wind / camera-fade shaders are stripped.
+        /// </summary>
+        private static void ConfigureStandardCutout(Material clean, float cutoff)
+        {
+            if (clean == null) return;
+            if (clean.HasProperty("_Mode")) clean.SetFloat("_Mode", 1f);
+            clean.SetOverrideTag("RenderType", "TransparentCutout");
+            clean.SetInt("_SrcBlend", (int)BlendMode.One);
+            clean.SetInt("_DstBlend", (int)BlendMode.Zero);
+            clean.SetInt("_ZWrite", 1);
+            clean.EnableKeyword("_ALPHATEST_ON");
+            clean.DisableKeyword("_ALPHABLEND_ON");
+            clean.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            clean.renderQueue = (int)RenderQueue.AlphaTest;
+            if (clean.HasProperty("_Cutoff")) clean.SetFloat("_Cutoff", cutoff > 0.01f ? cutoff : 0.5f);
+        }
+
         private static bool MaterialUsesCutout(Material mat)
         {
             if (mat == null) return false;
             if (mat.IsKeywordEnabled("_ALPHATEST_ON")) return true;
-            return mat.renderQueue >= 2450 && mat.renderQueue < 3000;
+            if (mat.renderQueue >= 2400 && mat.renderQueue < 3000) return true;
+            try
+            {
+                string renderType = mat.GetTag("RenderType", false) ?? "";
+                if (ContainsAny(renderType, "Cutout", "Transparent")) return true;
+            }
+            catch (Exception) { }
+            string shader = mat.shader != null ? mat.shader.name ?? "" : "";
+            bool vegetation = ContainsAny(shader, "Vegetation", "Grass", "Foliage", "Leaf", "Plant");
+            Texture mainTex = FirstMaterialTexture(mat, "_MainTex", "_DiffuseTex", "_BaseMap");
+            bool sampled = TextureIsReadableOrSampled(mainTex);
+            bool texCutout = TextureHasCutoutAlpha(mainTex);
+            bool opaqueAlbedo = sampled && mainTex != null && !texCutout;
+            if (texCutout) return true;
+            if (mat.HasProperty("_Cutoff") && mat.GetFloat("_Cutoff") > 0.01f && !opaqueAlbedo) return true;
+            // Custom/Vegetation and Custom/Grass always punch leaf margins. If the albedo cannot
+            // be sampled, keep cutout so Carrot and Turnip greens do not become black quads.
+            // Opaque Potato / Rice albedos stay on the static Custom/Piece path.
+            if (vegetation && !opaqueAlbedo) return true;
+            return false;
+        }
+
+        private static bool TextureIsReadableOrSampled(Texture tex)
+        {
+            if (tex == null) return false;
+            if (tex is Texture2D t2d && t2d.isReadable) return true;
+            Texture2D copy = null;
+            try
+            {
+                copy = MakeReadableTexture(tex);
+                return copy != null;
+            }
+            catch (Exception) { return false; }
+            finally
+            {
+                if (copy != null && copy != tex) UnityEngine.Object.DestroyImmediate(copy);
+            }
+        }
+
+        private static bool TextureHasCutoutAlpha(Texture tex)
+        {
+            if (tex == null) return false;
+            Texture2D readable = null;
+            try
+            {
+                readable = MakeReadableTexture(tex);
+                if (readable == null) return false;
+                int stepX = Mathf.Max(1, readable.width / 16);
+                int stepY = Mathf.Max(1, readable.height / 16);
+                int transparent = 0, opaque = 0;
+                for (int y = 0; y < readable.height; y += stepY)
+                    for (int x = 0; x < readable.width; x += stepX)
+                    {
+                        float a = readable.GetPixel(x, y).a;
+                        if (a < 0.90f) transparent++;
+                        else opaque++;
+                    }
+                return transparent > 0 && opaque > 0;
+            }
+            catch (Exception) { return false; }
+            finally
+            {
+                if (readable != null && readable != tex) UnityEngine.Object.DestroyImmediate(readable);
+            }
         }
 
         private static void DisableWindAndFade(Material mat)
@@ -1751,7 +2030,7 @@ namespace SupplyBarrels
 
         private static readonly HashSet<string> PileItems = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "BoneFragments", "BronzeNails", "IronNails",
+            "BoneFragments", "BronzeNails", "IronNails", "Feathers",
         };
 
         private static bool IsPileItem(string itemName) => itemName != null && PileItems.Contains(itemName);
@@ -2085,41 +2364,48 @@ namespace SupplyBarrels
 
                 float bedR = rimRadius * 0.995f;
                 float opening = rimRadius * 2f;
-                float domeH = 0.14f * opening;
+                bool upright = IsUprightPlant(itemName);
+                // 0.0.31: keep the deeper-layer bed tucked under the lower third of the top copies
+                // so it fills gaps without swelling up through nails, feathers or flower stems.
+                float domeH = upright ? 0.012f : 0.10f * opening;
                 float bedEdgeY = openTop ? rimY - 0.055f * rimRadius : rimY + 0.01f;
 
-                // Fit the dome under the visible layer's lower halves / equators so gaps fill
-                // without covering tops. Tall pieces such as carrots use a lower nestle so the
-                // bed does not swallow the bodies.
                 float equatorSum = 0f;
                 int equatorN = 0;
                 float topLimit = float.PositiveInfinity;
+                float minItemY = float.PositiveInfinity;
                 foreach (var m in items)
                 {
                     float x = m.Bounds.center.x - center.x;
                     float z = m.Bounds.center.z - center.z;
                     float q = Mathf.Clamp01((x * x + z * z) / Mathf.Max(bedR * bedR, 0.0001f));
-                    float surface = domeH * (1f - q) + RiceBump(x, z, bedR, domeH);
+                    float surface = domeH * (1f - q) + (upright ? 0f : RiceBump(x, z, bedR, domeH));
                     float height = Mathf.Max(0.008f, m.MaxY - m.MinY);
-                    float nestle = height > 0.14f ? 0.26f : 0.46f;
+                    minItemY = Mathf.Min(minItemY, m.MinY);
+                    float nestle = upright ? 0.08f : (height > 0.14f ? 0.20f : 0.30f);
                     float equator = m.MinY + nestle * height;
                     equatorSum += equator - surface;
                     equatorN++;
-                    topLimit = Mathf.Min(topLimit, m.MinY + 0.72f * height - surface);
+                    float cover = upright ? 0.16f : 0.38f;
+                    topLimit = Mathf.Min(topLimit, m.MinY + cover * height - surface);
                 }
                 if (equatorN > 0) bedEdgeY = equatorSum / equatorN;
                 if (!float.IsInfinity(topLimit) && bedEdgeY > topLimit) bedEdgeY = topLimit;
+                if (upright && !float.IsInfinity(minItemY))
+                    bedEdgeY = Mathf.Min(bedEdgeY, minItemY + 0.018f);
 
-                float peak = bedEdgeY + domeH + RiceBump(0f, 0f, bedR, domeH);
-                float minPeak = floorY + 0.045f;
+                float peak = bedEdgeY + domeH + (upright ? 0f : RiceBump(0f, 0f, bedR, domeH));
+                float minPeak = floorY + (upright ? 0.018f : 0.032f);
                 if (peak < minPeak) bedEdgeY += minPeak - peak;
                 if (!float.IsInfinity(topLimit) && bedEdgeY > topLimit) bedEdgeY = topLimit;
+                if (upright && !float.IsInfinity(minItemY) && bedEdgeY + domeH > minItemY + 0.028f)
+                    bedEdgeY = minItemY + 0.028f - domeH;
 
                 float skirt = Mathf.Max(0.08f, bedEdgeY - floorY + 0.04f);
                 var bed = new GameObject("sb_fill_bed");
                 bed.transform.SetParent(fill.transform, false);
                 bed.layer = fill.layer;
-                var bedMesh = MakeDome(bedR, domeH, skirt, true);
+                var bedMesh = MakeDome(bedR, domeH, skirt, !upright);
                 bed.AddComponent<MeshFilter>().sharedMesh = bedMesh;
                 bed.AddComponent<MeshRenderer>().sharedMaterial = FillBedMaterial(fill, itemName);
                 bed.transform.localPosition = new Vector3(center.x, bedEdgeY - holderLift, center.z);
@@ -2141,12 +2427,71 @@ namespace SupplyBarrels
             return IsLiquidFillItem(itemName);
         }
 
-        private static bool IsLiquidFillItem(string itemName)
+        internal static bool IsLiquidFillItem(string itemName)
         {
             if (string.IsNullOrEmpty(itemName)) return false;
-            if (ItemIs(itemName, "water_bucket", "$item_water_bucket") || NameHas(itemName, "water_bucket")) return true;
-            if (NameHas(itemName, "meadbase")) return false;
-            if (NameHas(itemName, "mead") || NameHas(itemName, "barleywine") || NameHas(itemName, "potion")) return true;
+            if (IsNonLiquidLookalike(itemName)) return false;
+            if (LooksLikeWater(itemName)) return true;
+            if (LooksLikeMeadBase(itemName) || LooksLikeMead(itemName)) return true;
+            if (NameHas(itemName, "milk")) return true;
+            if (ItemIs(itemName, "Sap", "$item_sap") || itemName.Equals("sap", StringComparison.OrdinalIgnoreCase)) return true;
+            if (NameHas(itemName, "barleywine") || NameHas(itemName, "potion")) return true;
+            if (EndsWithAny(itemName, "Oil", "Broth", "Vinegar", "Wine", "Ale", "Beer")) return true;
+            return false;
+        }
+
+        private static bool IsNonLiquidLookalike(string itemName)
+        {
+            return NameHas(itemName, "watermelon")
+                || NameHas(itemName, "waterlily")
+                || NameHas(itemName, "water seed")
+                || NameHas(itemName, "waterseed")
+                || NameHas(itemName, "meadow")
+                || NameHas(itemName, "sapling")
+                || NameHas(itemName, "honey")
+                || ItemIs(itemName, "Tar", "$item_tar")
+                || NameHas(itemName, "boiledegg")
+                || NameHas(itemName, "boiled egg");
+        }
+
+        private static bool LooksLikeWater(string itemName)
+        {
+            if (string.IsNullOrEmpty(itemName)) return false;
+            if (NameHas(itemName, "watermelon") || NameHas(itemName, "waterlily") || NameHas(itemName, "waterseed")) return false;
+            if (ItemIs(itemName, "Water", "$item_water")) return true;
+            if (ItemIs(itemName, "water_bucket", "$item_water_bucket")) return true;
+            if (ItemIs(itemName, "WaterBucket", "$item_waterbucket")) return true;
+            if (ItemIs(itemName, "Water_Bucket", "$item_water_bucket")) return true;
+            if (NameHas(itemName, "water_bucket") || NameHas(itemName, "waterbucket") || NameHas(itemName, "water bucket")) return true;
+            if (itemName.Equals("$item_water", StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        private static bool LooksLikeMeadBase(string itemName)
+        {
+            if (string.IsNullOrEmpty(itemName)) return false;
+            if (itemName.StartsWith("MeadBase", StringComparison.OrdinalIgnoreCase)) return true;
+            return NameHas(itemName, "meadbase") || NameHas(itemName, "mead base");
+        }
+
+        private static bool LooksLikeMead(string itemName)
+        {
+            if (string.IsNullOrEmpty(itemName)) return false;
+            if (itemName.StartsWith("Meadow", StringComparison.OrdinalIgnoreCase) || NameHas(itemName, "meadow")) return false;
+            if (itemName.StartsWith("Mead", StringComparison.OrdinalIgnoreCase)) return true;
+            return NameHas(itemName, "$item_mead") || NameHas(itemName, " mead") || NameHas(itemName, "mead:");
+        }
+
+        private static bool EndsWithAny(string itemName, params string[] suffixes)
+        {
+            if (string.IsNullOrEmpty(itemName) || suffixes == null) return false;
+            string trimmed = itemName.Trim();
+            foreach (var suffix in suffixes)
+            {
+                if (string.IsNullOrEmpty(suffix)) continue;
+                if (trimmed.Equals(suffix, StringComparison.OrdinalIgnoreCase)) return true;
+                if (trimmed.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return true;
+            }
             return false;
         }
 
@@ -2283,10 +2628,17 @@ namespace SupplyBarrels
             }
             mid = Color.Lerp(mid, fallback, samples.Count > 8 ? 0.28f : 0.62f);
             mid.a = 1f;
+            bool darkBed = IsNailItem(itemName) || IsFeatherItem(itemName);
+            if (darkBed)
+            {
+                mid = Color.Lerp(mid, fallback, 0.55f);
+                mid = ScaleRgb(mid, 0.62f);
+            }
             // Keep the interior layer readable in torch/ambient light: not crushed, not neon.
             float luma = Luma(mid);
-            if (luma < 0.30f) mid = Color.Lerp(mid, Color.white, 0.28f);
+            if (!darkBed && luma < 0.30f) mid = Color.Lerp(mid, Color.white, 0.28f);
             if (luma > 0.82f) mid = Color.Lerp(mid, fallback, 0.35f);
+            if (darkBed && Luma(mid) > 0.42f) mid = ScaleRgb(mid, 0.42f / Mathf.Max(Luma(mid), 0.01f));
             mid.r = Mathf.Clamp01(mid.r);
             mid.g = Mathf.Clamp01(mid.g);
             mid.b = Mathf.Clamp01(mid.b);
@@ -2397,6 +2749,7 @@ namespace SupplyBarrels
             if (IsNailItem(itemName) || NameHas(itemName, "bronze") || NameHas(itemName, "iron")
                 || NameHas(itemName, "copper") || NameHas(itemName, "silver") || NameHas(itemName, "flametal")
                 || NameHas(itemName, "blackmetal")) return SpeckleKind.Metal;
+            if (IsFeatherItem(itemName)) return SpeckleKind.Organic;
             if (NameHas(itemName, "bone") || ItemIs(itemName, "BoneFragments", "$item_bonefragments")) return SpeckleKind.Bone;
             if (IsFlintItem(itemName) || IsLumpItem(itemName) || NameHas(itemName, "stone") || NameHas(itemName, "ore"))
                 return SpeckleKind.Pebble;
@@ -2434,7 +2787,7 @@ namespace SupplyBarrels
                 int y0 = Mathf.FloorToInt(cy) - pad, y1 = Mathf.CeilToInt(cy) + pad;
                 Color speckle = Color.Lerp(body, highlight, Hash01(i, seed + 37) * 0.70f);
                 if (kind == SpeckleKind.Metal)
-                    speckle = Color.Lerp(speckle, new Color(0.72f, 0.74f, 0.78f, 1f), 0.22f);
+                    speckle = Color.Lerp(speckle, new Color(0.42f, 0.44f, 0.48f, 1f), 0.18f);
                 for (int y = y0; y <= y1; y++)
                     for (int x = x0; x <= x1; x++)
                     {
@@ -2470,9 +2823,10 @@ namespace SupplyBarrels
         {
             if (IsBerryItem(itemName)) return BerryPalette(itemName);
             if (IsFlintItem(itemName)) return new Color(0.46f, 0.50f, 0.56f, 1f);
-            if (ItemIs(itemName, "BronzeNails", "$item_bronzenails") || NameHas(itemName, "bronze")) return new Color(0.62f, 0.42f, 0.22f, 1f);
-            if (ItemIs(itemName, "IronNails", "$item_ironnails") || NameHas(itemName, "ironnail")) return new Color(0.52f, 0.54f, 0.58f, 1f);
-            if (IsNailItem(itemName)) return new Color(0.55f, 0.56f, 0.58f, 1f);
+            if (ItemIs(itemName, "BronzeNails", "$item_bronzenails") || NameHas(itemName, "bronze")) return new Color(0.34f, 0.20f, 0.10f, 1f);
+            if (ItemIs(itemName, "IronNails", "$item_ironnails") || NameHas(itemName, "ironnail")) return new Color(0.26f, 0.28f, 0.32f, 1f);
+            if (IsNailItem(itemName)) return new Color(0.28f, 0.29f, 0.32f, 1f);
+            if (IsFeatherItem(itemName)) return new Color(0.28f, 0.26f, 0.24f, 1f);
             if (NameHas(itemName, "bone")) return new Color(0.78f, 0.74f, 0.64f, 1f);
             if (ItemIs(itemName, "Resin", "$item_resin") || NameHas(itemName, "resin")) return new Color(0.78f, 0.52f, 0.16f, 1f);
             if (ItemIs(itemName, "Honey", "$item_honey") || NameHas(itemName, "honey")) return new Color(0.86f, 0.64f, 0.18f, 1f);
