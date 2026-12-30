@@ -497,6 +497,7 @@ namespace SupplyBarrels
             try
             {
                 bool sheaf = Visuals.IsSheafItem(key);
+                bool liquid = Visuals.IsLiquidFillItem(key);
                 if (string.Equals(key, "rice", StringComparison.OrdinalIgnoreCase))
                     Visuals.AddRiceFill(gameObject, itemPrefab, scale, true);
                 else if (sheaf)
@@ -506,6 +507,7 @@ namespace SupplyBarrels
                 var t = transform.Find("sb_visuals");
                 if (t == null) return;
                 _fill = t.gameObject;
+                if (liquid || _fill.transform.Find("sb_liquid_surface") != null) return;
                 // Upright barley/flax sheaves set their own height (tops ~0.10-0.14 m above the rim).
                 if (!sheaf && !string.Equals(key, "rice", StringComparison.OrdinalIgnoreCase))
                     Visuals.RaiseMoundAboveRim(gameObject, _fill);

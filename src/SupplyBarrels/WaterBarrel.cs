@@ -456,6 +456,12 @@ namespace SupplyBarrels
             return first;
         }
 
+        /// <summary>Shared Water Well / Water Bucket surface material for barrel liquid fills.</summary>
+        internal static Material SharedSurfaceMaterial(GameObject barrel) => GetSurfaceMaterial(barrel);
+
+        /// <summary>Circular liquid disc used by the Water Barrel and by dynamic liquid fills.</summary>
+        internal static Mesh SharedLiquidDisc(float radius) => MakeDisc(radius, 48);
+
         /// <summary>Flat disc of radius r with separate top (normals up) and bottom (normals down) faces.</summary>
         private static Mesh MakeDisc(float r, int seg)
         {

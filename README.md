@@ -1,6 +1,6 @@
 # SupplyBarrels
 
-Storage and display pieces for Valheim, built with BepInEx and Jotunn. Version **0.0.30**.
+Storage and display pieces for Valheim, built with BepInEx and Jotunn. Version **0.0.31**.
 
 Pieces appear in the Hammer under four tabs:
 
@@ -66,7 +66,7 @@ Open-top storage barrels. Default grid is 6x2 (12 slots). Each specialized barre
 | Iron Nails Barrel | `sb_barrel_ironnails` | `IronNails` | 15 Bronze Nails + 6 Fine Wood |
 | Water Barrel | `sb_barrel_water` | `water_bucket` (Valharvest) | 15 Bronze Nails + 6 Fine Wood |
 
-The Rice Barrel shows a white rice bed instead of Valharvest's rice plant. Other item-pile barrels sit on a shaded, speckled deeper-layer bed of the stored item, so gaps in the top mound read as a packed interior. Bone Fragments, Bronze Nails and Iron Nails barrels split pile drops into single pieces. The Water Barrel uses OdinsFoodBarrels' larger barrel when that prefab is loaded, otherwise a scaled regular barrel, and shows a water surface while it holds water buckets.
+The Rice Barrel shows a white rice bed instead of Valharvest's rice plant. Other item-pile barrels sit on a shaded, speckled deeper-layer bed of the stored item, so gaps in the top mound read as a packed interior. Dandelion and Thistle keep a low bed at the stalk bases so the flower heads stay visible. Bone Fragments, Bronze Nails, Iron Nails and Feathers barrels split pile drops into single pieces. Liquids and liquid-in-container items such as Water Buckets, Mead Bases, Meads, Milk and Sap show a circular tinted liquid surface just inside the rim. The Water Barrel uses OdinsFoodBarrels' larger barrel when that prefab is loaded, otherwise a scaled regular barrel, and shows a water surface while it holds water buckets.
 
 `Show Items On Top` and `Visual Item Scale` apply immediately to barrel fills, Supply Barrel stencils and the Water Barrel surface.
 

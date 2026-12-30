@@ -2,6 +2,15 @@
 
 All notable changes to SupplyBarrels are listed here. Versions follow the `0.0.x` scheme.
 
+## 0.0.31
+
+Visual follow-up for 0.0.30 in-game testing. Prefab names are unchanged. Natural-sized Stone, Potatoes with no close-up eclipse, Honey, Bone Fragments, Yellow/Red Mushrooms, Barley/Flax sheaves, weathered wood and four-sided stencil labels stay on their current paths.
+
+- Water Buckets, Mead Bases, Meads, Milk, Sap and other liquids no longer stack bucket, bowl or bottle meshes in a Supply Barrel. Those fills reuse the Water Barrel circular surface just inside the rim, tinted to the liquid: blue-teal water, crimson Healing Mead, golden Tasty/Stamina Mead, emerald Poison Resist, icy cyan Frost Resist, creamy Milk, golden-amber Sap/Oil. The surface updates and clears with the barrel contents.
+- Carrot and Turnip leafy greens keep alpha-cutout transparency after wind and camera-fade shaders are stripped. `SanitizeBarrelMaterial` detects cutout from `_Cutoff`, `_ALPHATEST_ON`, the 2400–3000 render queue, `RenderType` tags, vegetation/foliage shaders and `_MainTex` alpha, then rewrites those materials onto Standard cutout instead of opaque `Custom/Piece`. Potato close-up eclipse fade and Rice wind-sway stay fixed on the opaque static path.
+- Dandelion and Thistle no longer sink into the raised speckled dome. Upright plants get a low flat bed at the stalk bases so stems and blossoms stand fully visible.
+- The general deeper-layer under-bed sits lower, tucked under the bottom/lower third of the top copies. Iron Nails, Bronze Nails and Feathers use darker shadowed bed tones, tighter packing, pile splitting and a gentle shrink toward the `0.50` floor so the barrel reads as brim-full instead of a few oversized pieces over pale sand.
+
 ## 0.0.30
 
 Visual follow-up for natural item scale and crop-shader fills. Prefab names are unchanged. The 0.0.29 speckled deeper-layer bed, Vogel golden-angle settled dome, Flint rim spread, Nails, Barley/Flax sheaves, Carrots, weathered barrel wood and four-sided stencil labels stay on their current paths.
