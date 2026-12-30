@@ -193,6 +193,7 @@ namespace SupplyBarrels
             float scale = Plugin.VisualScale != null ? Mathf.Clamp(Plugin.VisualScale.Value, 0.2f, 3f) : 1f;
             var surface = holder.Find(SurfaceName);
             if (surface != null) surface.localScale = new Vector3(scale, 1f, scale);
+            WearGuard.Sync(barrel);
         }
 
         // ------------------------------------------------------------ clearing the cloudberries
@@ -209,6 +210,7 @@ namespace SupplyBarrels
                 UnityEngine.Object.DestroyImmediate(go);
             }
             Visuals.PruneLodGroups(barrel);
+            WearGuard.Sync(barrel);
             return toRemove.Count;
         }
 

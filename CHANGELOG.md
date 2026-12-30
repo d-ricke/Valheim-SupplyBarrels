@@ -2,6 +2,15 @@
 
 All notable changes to SupplyBarrels are listed here. Versions follow the `0.0.x` scheme.
 
+## 0.0.32
+
+Diagnostic follow-up for Valheim 1.0.32. Prefab names are unchanged. Barrel fills, liquid surfaces, stencil labels, stacks, tables, racks and holders stay on their current paths.
+
+- Placed SupplyBarrels pieces no longer leave destroyed child `Renderer`s in Valheim `WearNTear`'s Awake cache. `WearNTear.UpdateBiome()` reads `renderer.bounds` with no destroyed-object check, so a live fill, label, liquid surface or display rebuild could throw `NullReferenceException`. After those visual rebuilds the mod refreshes `WearNTear.m_renderers` from the current child meshes, and `UpdateBiome` prunes any remaining stale entries before vanilla uses them.
+- The 23 `No carrot objects found on the OH_Carrots clone` startup warnings are gone. Specialized barrels already hide the cloned `OH_Carrots` shell with the uniform 1x1 barrel, so a clean clone with no leftover carrot children is expected and is logged at Debug.
+- Asksvin and Moose hide stacks no longer warn twice that `rug_asksvin` / `rug_moose` have no visible mesh. That expected fallback to the item mesh is logged at Debug, and a rug that already failed the visible-mesh check is not retried on the second registration pass.
+- The Wood Holder Blackwood unreadable-mesh fallback is logged at Debug. Size still uses renderer bounds when the mesh cannot be read.
+
 ## 0.0.31
 
 Visual follow-up for 0.0.30 in-game testing. Prefab names are unchanged. Natural-sized Stone, Potatoes with no close-up eclipse, Honey, Bone Fragments, Yellow/Red Mushrooms, Barley/Flax sheaves, weathered wood and four-sided stencil labels stay on their current paths.

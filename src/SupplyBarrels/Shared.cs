@@ -120,6 +120,7 @@ namespace SupplyBarrels
                 c.gameObject.SetActive(false);
                 UnityEngine.Object.DestroyImmediate(c.gameObject);
             }
+            WearGuard.Sync(holder.gameObject);
         }
 
         public static void RefreshLive<T>(List<T> live, Action<T> refresh) where T : class

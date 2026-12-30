@@ -958,39 +958,43 @@ namespace SupplyBarrels
                          string.Join(",", stacks.ConvertAll(s => s.m_gridPos.x + ":" + s.m_gridPos.y + ":" + (BarrelLookup.ItemPrefabName(s) ?? "?") + "#" + s.m_stack).ToArray());
             if (sig == _signature) return;
             _signature = sig;
-            Clear(holder);
-            if (stacks.Count == 0) return;
+            try
+            {
+                Clear(holder);
+                if (stacks.Count == 0) return;
 
-            int n = _def.Slots;
-            var slotItem = new Entry[n];
-            var overflow = new List<Entry>();
-            foreach (var it in stacks)
-            {
-                var prefab = it.m_dropPrefab;
-                if (prefab == null && ObjectDB.instance != null)
-                    prefab = ObjectDB.instance.GetItemPrefab(BarrelLookup.ItemPrefabName(it) ?? "");
-                if (prefab == null) continue;
-                int slot = it.m_gridPos.y * cols + it.m_gridPos.x;
-                int copies = Mathf.Max(1, it.m_stack);
-                var e = new Entry { Item = it, Prefab = prefab, Slot = slot };
-                if (slot >= 0 && slot < n && slotItem[slot] == null) { slotItem[slot] = e; copies--; }
-                for (int c = 0; c < copies; c++) overflow.Add(e);
-            }
-            // Stacked duplicates spill into open slots from the last slot backwards.
-            int oi = 0;
-            for (int p = n - 1; p >= 0 && oi < overflow.Count; p--)
-            {
-                if (slotItem[p] != null) continue;
-                slotItem[p] = overflow[oi++];
-            }
+                int n = _def.Slots;
+                var slotItem = new Entry[n];
+                var overflow = new List<Entry>();
+                foreach (var it in stacks)
+                {
+                    var prefab = it.m_dropPrefab;
+                    if (prefab == null && ObjectDB.instance != null)
+                        prefab = ObjectDB.instance.GetItemPrefab(BarrelLookup.ItemPrefabName(it) ?? "");
+                    if (prefab == null) continue;
+                    int slot = it.m_gridPos.y * cols + it.m_gridPos.x;
+                    int copies = Mathf.Max(1, it.m_stack);
+                    var e = new Entry { Item = it, Prefab = prefab, Slot = slot };
+                    if (slot >= 0 && slot < n && slotItem[slot] == null) { slotItem[slot] = e; copies--; }
+                    for (int c = 0; c < copies; c++) overflow.Add(e);
+                }
+                // Stacked duplicates spill into open slots from the last slot backwards.
+                int oi = 0;
+                for (int p = n - 1; p >= 0 && oi < overflow.Count; p--)
+                {
+                    if (slotItem[p] != null) continue;
+                    slotItem[p] = overflow[oi++];
+                }
 
-            var toHolder = holder.worldToLocalMatrix;
-            for (int p = 0; p < n; p++)
-            {
-                if (slotItem[p] == null) continue;
-                try { Place(slotItem[p], p, holder, toHolder, mul); }
-                catch (Exception e) { Plugin.Log?.LogWarning($"Weapon rack: could not show {slotItem[p].Prefab.name}: {e.Message}"); }
+                var toHolder = holder.worldToLocalMatrix;
+                for (int p = 0; p < n; p++)
+                {
+                    if (slotItem[p] == null) continue;
+                    try { Place(slotItem[p], p, holder, toHolder, mul); }
+                    catch (Exception e) { Plugin.Log?.LogWarning($"Weapon rack: could not show {slotItem[p].Prefab.name}: {e.Message}"); }
+                }
             }
+            finally { WearGuard.Sync(gameObject); }
         }
 
         // ------------------------------------------------------------------ orientation helpers

@@ -72,6 +72,7 @@ namespace SupplyBarrels
                 }
             }
             catch (Exception e) { Plugin.Log?.LogWarning($"SupplyBarrels: could not rebuild fill on {rt.Def.DisplayName}: {e.Message}"); }
+            WearGuard.Sync(barrel);
         }
 
         // ---------------------------------------------------------------- carrots
@@ -93,6 +94,7 @@ namespace SupplyBarrels
                 UnityEngine.Object.DestroyImmediate(go);
             }
             PruneLodGroups(barrel);
+            WearGuard.Sync(barrel);
             return toRemove.Count;
         }
 

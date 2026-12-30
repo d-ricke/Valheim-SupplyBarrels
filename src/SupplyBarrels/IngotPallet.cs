@@ -1454,6 +1454,7 @@ namespace SupplyBarrels
             IngotPallet.SetBars(_bars, metals, scale);
             // 0.0.27: stackable top only while full (independent of Show Items On Top, since it is invisible).
             IngotPallet.SetStackTop(transform, full, capacity, scale);
+            WearGuard.Sync(gameObject);
         }
     }
 }

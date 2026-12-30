@@ -145,6 +145,7 @@ namespace SupplyBarrels
         {
             var t = go.transform.Find("sb_visuals");
             if (t != null) { t.gameObject.SetActive(false); UnityEngine.Object.DestroyImmediate(t.gameObject); }
+            WearGuard.Sync(go);
         }
 
         /// <summary>Legacy sb_barrel_* prefab: keep registered, strip baked fill, add runtime display, hide from Hammer.</summary>
@@ -440,42 +441,45 @@ namespace SupplyBarrels
             string sig = $"{filled}|{key}|{show}|{scale:0.###}";
             if (sig == _signature) return;
             _signature = sig;
-
-            // Hover name for the dynamic barrel.
-            if (IsSupply && _container != null)
-                _container.m_name = filled ? $"{DynamicBarrel.DisplayName} ({StencilLabels.LocalizedName(first, null, key)})" : $"{DynamicBarrel.DisplayName} (Empty)";
-
-            // Stencil: dynamic barrel only when filled; legacy/Odin barrels always show their dedicated item
-            // (or whatever they hold if the dedicated item is unknown).
-            string labelKey = key;
-            ItemDrop.ItemData labelItem = first;
-            GameObject labelPrefab = filled ? ResolvePrefab(first, key) : null;
-            if (!filled && !IsSupply)
+            try
             {
-                string ded = DedicatedItem();
-                if (!string.IsNullOrEmpty(ded))
-                {
-                    labelPrefab = Plugin.FindItemPrefab(ded);
-                    if (labelPrefab != null) { labelKey = labelPrefab.name; labelItem = labelPrefab.GetComponent<ItemDrop>()?.m_itemData; }
-                }
-            }
-            if (!string.IsNullOrEmpty(labelKey) && (filled || !IsSupply)) StencilLabels.Show(gameObject, labelKey, labelItem, labelPrefab);
-            else StencilLabels.Hide(gameObject);
+                // Hover name for the dynamic barrel.
+                if (IsSupply && _container != null)
+                    _container.m_name = filled ? $"{DynamicBarrel.DisplayName} ({StencilLabels.LocalizedName(first, null, key)})" : $"{DynamicBarrel.DisplayName} (Empty)";
 
-            // Top-fill mound: full mound as soon as there is at least 1 item.
-            if (filled && show)
-            {
-                var prefab = ResolvePrefab(first, key);
-                if (prefab == null) { ClearFill(); return; }
-                if (_shownKey != key || _fill == null)
+                // Stencil: dynamic barrel only when filled; legacy/Odin barrels always show their dedicated item
+                // (or whatever they hold if the dedicated item is unknown).
+                string labelKey = key;
+                ItemDrop.ItemData labelItem = first;
+                GameObject labelPrefab = filled ? ResolvePrefab(first, key) : null;
+                if (!filled && !IsSupply)
                 {
-                    ClearFill();
-                    BuildFill(prefab, key, scale);
-                    _shownKey = key;
+                    string ded = DedicatedItem();
+                    if (!string.IsNullOrEmpty(ded))
+                    {
+                        labelPrefab = Plugin.FindItemPrefab(ded);
+                        if (labelPrefab != null) { labelKey = labelPrefab.name; labelItem = labelPrefab.GetComponent<ItemDrop>()?.m_itemData; }
+                    }
                 }
-                if (_fill != null && !_fill.activeSelf) _fill.SetActive(true);
+                if (!string.IsNullOrEmpty(labelKey) && (filled || !IsSupply)) StencilLabels.Show(gameObject, labelKey, labelItem, labelPrefab);
+                else StencilLabels.Hide(gameObject);
+
+                // Top-fill mound: full mound as soon as there is at least 1 item.
+                if (filled && show)
+                {
+                    var prefab = ResolvePrefab(first, key);
+                    if (prefab == null) { ClearFill(); return; }
+                    if (_shownKey != key || _fill == null)
+                    {
+                        ClearFill();
+                        BuildFill(prefab, key, scale);
+                        _shownKey = key;
+                    }
+                    if (_fill != null && !_fill.activeSelf) _fill.SetActive(true);
+                }
+                else ClearFill();
             }
-            else ClearFill();
+            finally { WearGuard.Sync(gameObject); }
         }
 
         private static GameObject ResolvePrefab(ItemDrop.ItemData item, string key)

@@ -1399,7 +1399,7 @@ namespace SupplyBarrels
             vis.transform.localPosition -= b.center;
             if (!MeasureWood(vis, toRoot, pts, out b, out havePts)) { UnityEngine.Object.DestroyImmediate(vis); return null; }
             size = b.size;
-            if (!havePts) Plugin.Log?.LogWarning($"Wood Holder: {name} mesh is not readable; size uses renderer bounds and may be loose.");
+            if (!havePts) Plugin.Log?.LogDebug($"Wood Holder: {name} mesh is not readable; size uses renderer bounds and may be loose.");
             if (size.x < 0.05f) { UnityEngine.Object.DestroyImmediate(vis); return null; }
             return vis;
         }
@@ -2107,6 +2107,7 @@ namespace SupplyBarrels
             if (sig == _signature) return;
             _signature = sig;
             BronzeWoodHolder.SetLogCount(_logs, count, tints, kinds, false);
+            WearGuard.Sync(gameObject);
         }
     }
 

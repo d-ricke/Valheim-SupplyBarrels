@@ -972,13 +972,14 @@ namespace SupplyBarrels
                 _signature = sig;
                 Clear(holder);
                 RefreshStone(stacks, holder, mul);
+                WearGuard.Sync(gameObject);
                 return;
             }
             if (sig == _signature) return;
             if (!Measure()) return;
             _signature = sig;
             Clear(holder);
-            if (stacks.Count == 0) return;
+            if (stacks.Count == 0) { WearGuard.Sync(gameObject); return; }
 
             float topY = _surfaceY;
             float insetX = EdgeMargin + _top.size.x * ExtraInsetX;
@@ -1008,6 +1009,7 @@ namespace SupplyBarrels
                 }
                 catch (Exception e) { Plugin.Log?.LogWarning($"Banquet table: could not show item: {e.Message}"); }
             }
+            WearGuard.Sync(gameObject);
         }
 
         /// <summary>

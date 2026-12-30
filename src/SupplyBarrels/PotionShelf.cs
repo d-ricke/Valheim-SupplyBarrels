@@ -377,7 +377,7 @@ namespace SupplyBarrels
             if (sig == _signature) return;
             _signature = sig;
             Clear(holder);
-            if (stacks.Count == 0) return;
+            if (stacks.Count == 0) { WearGuard.Sync(gameObject); return; }
 
             // Surface: Odin frame uses measured values; fallback chest puts bottles on top of its bounds.
             float shelfY = ShelfY, shelfZ = ShelfZ;
@@ -401,6 +401,7 @@ namespace SupplyBarrels
                 }
                 catch (Exception e) { Plugin.Log?.LogWarning($"Potion Shelf: could not show bottle {i}: {e.Message}"); }
             }
+            WearGuard.Sync(gameObject);
         }
 
         private void PlaceBottle(GameObject prefab, Transform holder, float x, float shelfY, float z, float mul, int index)

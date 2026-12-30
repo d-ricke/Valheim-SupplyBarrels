@@ -104,7 +104,7 @@ namespace SupplyBarrels
     {
         public const string PluginGuid = "com.daeth.supplybarrels";
         public const string PluginName = "SupplyBarrels";
-        public const string PluginVersion = "0.0.31";
+        public const string PluginVersion = "0.0.32";
         public const string Category = "Supply Barrels";
         public const string CategoryStacks = "Supply Stacks";
         public const string CategoryTables = "Display Tables";
@@ -1042,7 +1042,15 @@ namespace SupplyBarrels
                 try
                 {
                     int removed = Visuals.RemoveCarrots(clone);
-                    if (removed == 0) Log.LogWarning($"No carrot objects found on the {OdinCarrotBarrel} clone for {def.DisplayName}.");
+                    if (removed == 0)
+                    {
+                        // 0.0.23+: UniformBarrel.Apply already hides the cloned OH_Carrots shell, so a clean
+                        // clone with no leftover carrot children is expected and is not a warning.
+                        if (UniformBarrel.IsUniform(clone))
+                            Log.LogDebug($"No carrot objects found on the {OdinCarrotBarrel} clone for {def.DisplayName}; uniform barrel shell is already clean.");
+                        else
+                            Log.LogWarning($"No carrot objects found on the {OdinCarrotBarrel} clone for {def.DisplayName}.");
+                    }
                 }
                 catch (Exception e) { Log.LogWarning($"Could not remove carrots from {def.DisplayName}: {e.Message}"); }
             }

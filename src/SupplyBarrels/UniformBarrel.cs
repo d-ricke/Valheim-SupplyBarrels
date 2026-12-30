@@ -146,6 +146,7 @@ namespace SupplyBarrels
             foreach (Transform ch in root) { try { if (ch.CompareTag("snappoint")) snaps++; } catch (Exception) { } }
             Plugin.Log?.LogInfo($"SupplyBarrels: {clone.name} uniform 1x1 barrel: hid {hidden} base renderers, disabled {disabledCols} base colliders, " +
                                 $"removed {removedSnaps} inherited snap points, snap points {snaps}, height {Height:0.##}, hoop diameter {HoopRadius * 2f:0.##}.");
+            WearGuard.Sync(clone);
         }
 
         private static void AddSnapPoints(Transform root)
