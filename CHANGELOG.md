@@ -10,6 +10,13 @@ Diagnostic follow-up for Valheim 1.0.32. Prefab names are unchanged. Barrel fill
 - The 23 `No carrot objects found on the OH_Carrots clone` startup warnings are gone. Specialized barrels already hide the cloned `OH_Carrots` shell with the uniform 1x1 barrel, so a clean clone with no leftover carrot children is expected and is logged at Debug.
 - Asksvin and Moose hide stacks no longer warn twice that `rug_asksvin` / `rug_moose` have no visible mesh. That expected fallback to the item mesh is logged at Debug, and a rug that already failed the visible-mesh check is not retried on the second registration pass.
 - The Wood Holder Blackwood unreadable-mesh fallback is logged at Debug. Size still uses renderer bounds when the mesh cannot be read.
+- Alpha-cutout fills no longer paint solid black squares around Turnip greens, Carrot leaves, Feathers, Dandelion cards and other punched textures. Valheim's player build strips Unity `Standard` `_ALPHATEST_ON` variants, so those materials now move onto `Custom/Piece` cutout, which vanilla already compiles for straw roofs and beds. Rice and Potato stay on the static opaque path with no wind sway and no close-up camera fade.
+- The Feathers barrel is readable again: feather cards clip cleanly, sit near the rim, and rest on a pale feather-coloured bed instead of a pitch-black interior.
+- Carrot greens are scaled down on their own `carrot_blast` meshes and the orange roots face out, so the barrel reads as carrots rather than a bush of giant leaves. Whole-carrot scale still respects the 0.50 natural-size floor.
+- The Turnip speckled bed is a muted shaded gold-brown instead of stark snow-white.
+- Black Marble chunks spread out toward the inner staves like Stone and Flint, and the bed is darkened to match the marble instead of leaving a bright grey ring.
+- Dandelion and Thistle barrels pack a dense upright flower fill across the opening, and the plant bed sits lower and darker so it reads as shaded stems under a full barrel of blooms.
+- Liquid surfaces use token / word-boundary matching. `Kale` is no longer treated as ale (`"Kale".EndsWith("Ale")`), and names such as `SerpentScale`, `sapling`, `soil` and `foil` stay solid fills.
 
 ## 0.0.31
 

@@ -386,7 +386,7 @@ namespace SupplyBarrels
                     // Several copies of an unsplittable pile, poured across the opening. Keep the
                     // natural-scale result (50% floor) instead of crushing each copy to 0.46 of the opening.
                     float horiz = Mathf.Max(size.x, Mathf.Max(size.z, d2));
-                    float pileFit = (IsNailItem(itemName) || IsFeatherItem(itemName)) ? 0.20f : LongFitFraction;
+                    float pileFit = IsNailItem(itemName) ? 0.20f : (IsFeatherItem(itemName) ? 0.30f : LongFitFraction);
                     scale = NaturalScaleForOpening(horiz, opening, pileFit, mul);
                 }
                 layout = BuildSpreadLayout(holder, itemPrefab, parts, fromParts, scale, align, shape, invRoot, rimRadius, false, itemName, uprightPlant, out ringLift, out continuousDome);
@@ -416,6 +416,7 @@ namespace SupplyBarrels
                 }
 
                 vis.transform.localScale = vis.transform.localScale * thisScale;
+                if (IsCarrotItem(itemName)) TameCarrotLeaves(vis);
                 Quaternion pose = Quaternion.Euler(0f, slot.YawDeg, 0f) * align;
                 if (slot.TiltDeg != 0f)
                 {
@@ -426,6 +427,7 @@ namespace SupplyBarrels
 
                 if (uprightPlant) OrientPlantHeadUp(vis, holder.transform, invRoot);
                 if (IsTurnipItem(itemName)) OrientTurnipBulbOut(vis, invRoot, slot);
+                if (IsCarrotItem(itemName)) OrientCarrotRootOut(vis, invRoot, slot);
 
                 if (!TryGetLocalBounds(vis, invRoot, out var b))
                 {
@@ -537,10 +539,19 @@ namespace SupplyBarrels
                 {
                     // Keep stems and stalks above the barrel floor, and keep the whole mesh inside the staves.
                     ClampItemMesh(placed[i], invRoot, center, rimY, rimRadius - FillMargin, FillFloorY, true);
-                    if (IsFlintItem(itemName))
+                    if (IsFlintItem(itemName) || IsBlackMarbleItem(itemName))
                     {
                         OrientFlintAlongRim(placed[i], invRoot, center, rimRadius);
                         ClampItemMesh(placed[i], invRoot, center, rimY, rimRadius - FillMargin, FillFloorY, true);
+                    }
+                    if (uprightPlant || IsFeatherItem(itemName))
+                    {
+                        if (TryGetLocalBounds(placed[i], invRoot, out var lifted))
+                        {
+                            float wantTop = rimY + (uprightPlant ? 0.055f : 0.028f);
+                            if (lifted.max.y < wantTop)
+                                placed[i].transform.localPosition += new Vector3(0f, wantTop - lifted.max.y, 0f);
+                        }
                     }
                     if (TryGetLocalBounds(placed[i], invRoot, out var seated)) bounds[i] = seated;
                 }
@@ -645,9 +656,9 @@ namespace SupplyBarrels
             string key = FirstNonEmpty(itemName, displayName, itemPrefab != null ? itemPrefab.name : null) ?? "";
             if (LooksLikeWater(itemName) || LooksLikeWater(displayName) || LooksLikeWater(key))
                 return new Color(0.22f, 0.42f, 0.40f, 1f);
-            if (NameHas(key, "milk") || NameHas(displayName, "milk"))
+            if (HasNameToken(key, "milk") || HasNameToken(displayName, "milk"))
                 return new Color(0.93f, 0.90f, 0.82f, 1f);
-            if (ItemIs(key, "Sap", "$item_sap") || NameHas(key, "sap") && !NameHas(key, "sapling"))
+            if (ItemIs(key, "Sap", "$item_sap") || HasNameToken(key, "sap"))
                 return new Color(0.78f, 0.52f, 0.16f, 1f);
             if (NameHas(key, "poison")) return new Color(0.18f, 0.62f, 0.28f, 1f);
             if (NameHas(key, "frost")) return new Color(0.42f, 0.78f, 0.88f, 1f);
@@ -655,11 +666,11 @@ namespace SupplyBarrels
             if (NameHas(key, "stamina") || NameHas(key, "tasty")) return new Color(0.86f, 0.64f, 0.18f, 1f);
             if (NameHas(key, "eitr") || NameHas(key, "magic")) return new Color(0.42f, 0.28f, 0.72f, 1f);
             if (NameHas(key, "bzerker") || NameHas(key, "berserk")) return new Color(0.70f, 0.18f, 0.14f, 1f);
-            if (EndsWithAny(key, "Wine") || NameHas(key, "barleywine")) return new Color(0.48f, 0.12f, 0.16f, 1f);
-            if (EndsWithAny(key, "Ale", "Beer")) return new Color(0.78f, 0.50f, 0.16f, 1f);
-            if (EndsWithAny(key, "Vinegar")) return new Color(0.82f, 0.74f, 0.42f, 1f);
-            if (EndsWithAny(key, "Broth")) return new Color(0.62f, 0.42f, 0.22f, 1f);
-            if (EndsWithAny(key, "Oil")) return new Color(0.80f, 0.62f, 0.18f, 1f);
+            if (HasNameToken(key, "wine") || HasNameToken(key, "barleywine")) return new Color(0.48f, 0.12f, 0.16f, 1f);
+            if (HasNameToken(key, "ale") || HasNameToken(key, "beer")) return new Color(0.78f, 0.50f, 0.16f, 1f);
+            if (HasNameToken(key, "vinegar")) return new Color(0.82f, 0.74f, 0.42f, 1f);
+            if (HasNameToken(key, "broth")) return new Color(0.62f, 0.42f, 0.22f, 1f);
+            if (HasNameToken(key, "oil")) return new Color(0.80f, 0.62f, 0.18f, 1f);
             if (LooksLikeMeadBase(key) || LooksLikeMead(key)) return new Color(0.74f, 0.38f, 0.16f, 1f);
 
             Color sampled = SampleLiquidIconColor(itemPrefab, key);
@@ -758,6 +769,8 @@ namespace SupplyBarrels
                 continuousDome = true;
                 return BuildParabolicDomeLayout(halfExt, rimRadius, itemName, out ringLift);
             }
+            if (uprightPlant)
+                return BuildUprightPlantLayout(halfExt, rimRadius, out ringLift);
 
             float limit = rimRadius - FillMargin;
             float rOuter = Mathf.Clamp(limit - halfExt * 0.92f, rimRadius * 0.62f, limit - 0.01f);
@@ -809,6 +822,39 @@ namespace SupplyBarrels
             return slots.ToArray();
         }
 
+        /// <summary>
+        /// Dense upright Dandelion / Thistle fill. The old ring layout left a wide empty bed;
+        /// Vogel packing covers the opening with flower heads while stems stay mostly vertical.
+        /// </summary>
+        private static Slot[] BuildUprightPlantLayout(float halfExt, float rimRadius, out float[] ringLift)
+        {
+            float limit = rimRadius - FillMargin;
+            float rOuter = Mathf.Clamp(limit - halfExt * 0.38f, rimRadius * 0.72f, limit - 0.008f);
+            float footprintR = Mathf.Max(halfExt * 0.58f, 0.018f);
+            float openingArea = Mathf.PI * limit * limit;
+            int n = Mathf.RoundToInt(openingArea / Mathf.Max(Mathf.PI * footprintR * footprintR, 0.00001f));
+            n = Mathf.Clamp(n, 28, 64);
+
+            float goldenAngle = 137.507764f * Mathf.Deg2Rad;
+            float phase = Hash01(7, 41) * Mathf.PI * 2f;
+            var slots = new List<Slot>(n);
+            var lifts = new List<float>(n);
+            for (int k = 0; k < n; k++)
+            {
+                float r = rOuter * Mathf.Sqrt((k + 0.5f) / n);
+                r = Mathf.Clamp(r, 0f, Mathf.Max(0.01f, limit - halfExt * 0.12f));
+                float theta = phase + k * goldenAngle + (Hash01(k, 42) - 0.5f) * 0.18f;
+                float yaw = Hash01(k, 43) * 360f;
+                float tilt = (Hash01(k, 44) - 0.5f) * 10f;
+                float q = Mathf.Clamp01(r / Mathf.Max(rOuter, 0.01f));
+                float h = 0.018f * (1f - q * q) + (Hash01(k, 45) - 0.5f) * 0.006f;
+                slots.Add(new Slot(r * Mathf.Cos(theta) / rimRadius, r * Mathf.Sin(theta) / rimRadius, 0, yaw, tilt));
+                lifts.Add(h);
+            }
+            ringLift = lifts.ToArray();
+            return slots.ToArray();
+        }
+
         private static float MeasureHalfExtent(GameObject holder, GameObject itemPrefab, List<GameObject> parts, bool fromParts,
             float scale, Quaternion align, Matrix4x4 invRoot)
         {
@@ -820,6 +866,7 @@ namespace SupplyBarrels
                 if (probe != null)
                 {
                     probe.transform.localScale = probe.transform.localScale * scale;
+                    TameCarrotLeaves(probe);
                     probe.transform.localRotation = align * probe.transform.localRotation;
                     if (TryMeasureItemMesh(probe, invRoot, out var measured))
                         halfExt = Mathf.Max(0.02f, measured.HorizRadius);
@@ -847,10 +894,12 @@ namespace SupplyBarrels
             bool large = IsLargeProduceItem(itemName);
             bool berry = IsBerryItem(itemName);
             bool flint = IsFlintItem(itemName);
+            bool marble = IsBlackMarbleItem(itemName);
             // 0.0.29: Flint flakes are long, so the 0.90 half-extent pullback left an empty rim ring.
             // Outer Flint sits closer to the staves; tangential orientation keeps the long axis off the wood.
-            float extPull = large ? 0.70f : (flint ? 0.34f : 0.90f);
-            float minOuter = large ? 0.36f : (flint ? 0.78f : 0.48f);
+            // Black Marble chunks are similarly large and were bunching in the centre.
+            float extPull = large ? 0.70f : ((flint || marble) ? 0.34f : 0.90f);
+            float minOuter = large ? 0.36f : ((flint || marble) ? 0.76f : 0.48f);
             float rOuter = Mathf.Clamp(limit - halfExt * extPull, rimRadius * minOuter, limit - 0.008f);
             float domeH = IsLumpItem(itemName) ? 0.062f : (berry ? 0.054f : 0.050f);
 
@@ -879,7 +928,7 @@ namespace SupplyBarrels
             {
                 float r = rOuter * Mathf.Sqrt((k + 0.5f) / n);
                 r += (Hash01(k, 21) - 0.5f) * 2f * radialJitter;
-                float inset = flint ? 0.10f : 0.28f;
+                float inset = (flint || marble) ? 0.10f : 0.28f;
                 r = Mathf.Clamp(r, 0f, Mathf.Max(0.01f, limit - halfExt * inset));
                 float theta = phase + k * goldenAngle + (Hash01(k, 22) - 0.5f) * 0.16f;
                 float yaw = Hash01(k, 23) * 360f;
@@ -906,7 +955,7 @@ namespace SupplyBarrels
         {
             if (IsTinyPackedBerry(itemName)) return 0.76f;
             if (IsBerryItem(itemName)) return 0.80f;
-            if (IsFlintItem(itemName)) return 0.78f;
+            if (IsFlintItem(itemName) || IsBlackMarbleItem(itemName)) return 0.78f;
             if (IsLumpItem(itemName)) return 0.84f;
             if (IsNailItem(itemName)) return 0.62f;
             if (IsFeatherItem(itemName)) return 0.64f;
@@ -923,6 +972,7 @@ namespace SupplyBarrels
                 || itemName.Equals("Stone", StringComparison.OrdinalIgnoreCase)
                 || itemName.Equals("Coal", StringComparison.OrdinalIgnoreCase)
                 || itemName.Equals("Flint", StringComparison.OrdinalIgnoreCase)
+                || itemName.Equals("BlackMarble", StringComparison.OrdinalIgnoreCase)
                 || itemName.Equals("Resin", StringComparison.OrdinalIgnoreCase)
                 || itemName.Equals("Tar", StringComparison.OrdinalIgnoreCase)
                 || itemName.Equals("Clay", StringComparison.OrdinalIgnoreCase);
@@ -1049,7 +1099,7 @@ namespace SupplyBarrels
         private static float FitExtent(Vector3 size, float d1, float d2, Shape shape, string itemName, bool wholePile)
         {
             if (wholePile) return Mathf.Max(size.x, Mathf.Max(size.z, d2));
-            if (IsBerryItem(itemName) || IsOnionItem(itemName) || IsTurnipItem(itemName))
+            if (IsBerryItem(itemName) || IsOnionItem(itemName) || IsTurnipItem(itemName) || IsCarrotItem(itemName))
                 return BodyScaleDim(d1, d2);
             if (shape == Shape.Long || shape == Shape.Flat) return d2;
             float horiz = Mathf.Max(size.x, size.z);
@@ -1060,7 +1110,8 @@ namespace SupplyBarrels
         {
             // Nails and feathers are large at natural 1.0x, so only a few copies fit. Shrink gently
             // toward the 0.50 floor so the barrel can pack a brim-full layer.
-            if (IsNailItem(itemName) || IsFeatherItem(itemName)) return 0.20f;
+            if (IsNailItem(itemName)) return 0.20f;
+            if (IsFeatherItem(itemName)) return 0.30f;
             if (wholePile) return LongFitFraction;
             if (IsBerryItem(itemName) || IsOnionItem(itemName) || IsTurnipItem(itemName) || KeepRoundProduce(itemName))
                 return RoundFitFraction;
@@ -1324,6 +1375,11 @@ namespace SupplyBarrels
         private static bool IsFlintItem(string itemName) =>
             ItemIs(itemName, "Flint", "$item_flint") || NameHas(itemName, "flint");
 
+        private static bool IsBlackMarbleItem(string itemName) =>
+            ItemIs(itemName, "BlackMarble", "$item_blackmarble")
+            || NameHas(itemName, "blackmarble")
+            || NameHas(itemName, "black marble");
+
         private static bool IsNailItem(string itemName)
         {
             if (string.IsNullOrEmpty(itemName)) return false;
@@ -1365,6 +1421,94 @@ namespace SupplyBarrels
             vis.transform.localRotation = bestRot;
             if (TryMeasureItemMesh(vis, invRoot, out var done))
                 vis.transform.localPosition += new Vector3(keep.x - done.Bounds.center.x, 0f, keep.z - done.Bounds.center.z);
+        }
+
+        /// <summary>
+        /// Carrot drops keep a separate carrot_blast greens mesh. Scale those leaf cards down so the
+        /// orange roots stay readable, without shrinking the whole carrot past the 0.50 floor.
+        /// </summary>
+        private static void TameCarrotLeaves(GameObject vis)
+        {
+            if (vis == null) return;
+            foreach (var r in vis.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                if (!IsCarrotLeafRenderer(r)) continue;
+                if (r.transform == vis.transform) continue;
+                r.transform.localScale *= 0.56f;
+            }
+            foreach (var t in vis.GetComponentsInChildren<Transform>(true))
+            {
+                if (t == null || t == vis.transform) continue;
+                string n = t.name ?? "";
+                if (n.IndexOf("blast", StringComparison.OrdinalIgnoreCase) < 0
+                    && n.IndexOf("leaf", StringComparison.OrdinalIgnoreCase) < 0
+                    && n.IndexOf("green", StringComparison.OrdinalIgnoreCase) < 0)
+                    continue;
+                if (t.GetComponent<Renderer>() != null) continue;
+                t.localScale *= 0.56f;
+            }
+        }
+
+        private static bool IsCarrotLeafRenderer(Renderer r)
+        {
+            if (r == null) return false;
+            string n = r.gameObject.name ?? "";
+            if (n.IndexOf("blast", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("leaf", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("green", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            var mats = r.sharedMaterials;
+            if (mats == null) return false;
+            foreach (var m in mats)
+            {
+                if (m == null || m.name == null) continue;
+                string mn = m.name.Replace(" (Instance)", "");
+                if (mn.IndexOf("carrot_blast", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Lay carrots so the orange root faces out and up, with the smaller greens tucked inward.</summary>
+        private static void OrientCarrotRootOut(GameObject vis, Matrix4x4 invRoot, Slot slot)
+        {
+            if (vis == null || !TryGetLocalBounds(vis, invRoot, out var b)) return;
+            int lng = LargestAxis(b.size);
+            if (lng != 0)
+            {
+                Quaternion lay = Quaternion.FromToRotation(Axis(lng), Vector3.right);
+                vis.transform.localRotation = Quaternion.Euler(0f, slot.YawDeg, 0f) * lay * vis.transform.localRotation;
+                if (!TryGetLocalBounds(vis, invRoot, out b)) return;
+            }
+            if (CarrotRootPointsDownOrIn(vis, invRoot, slot))
+                vis.transform.localRotation = Quaternion.AngleAxis(180f, Vector3.up) * vis.transform.localRotation;
+            float pitch = 18f + Hash01((int)(Mathf.Abs(slot.X * 700f) + Mathf.Abs(slot.Z * 500f)), 71) * 16f;
+            float td = (slot.YawDeg + 90f) * Mathf.Deg2Rad;
+            vis.transform.localRotation = Quaternion.AngleAxis(-pitch, new Vector3(Mathf.Cos(td), 0f, Mathf.Sin(td))) * vis.transform.localRotation;
+        }
+
+        private static bool CarrotRootPointsDownOrIn(GameObject vis, Matrix4x4 invRoot, Slot slot)
+        {
+            try
+            {
+                if (!TryGetLocalBounds(vis, invRoot, out var b) || b.size.y < 0.0001f) return false;
+                Vector3 radial = new Vector3(slot.X, 0f, slot.Z);
+                if (radial.sqrMagnitude < 0.0001f) radial = Vector3.right;
+                radial.Normalize();
+                float rootOut = 0f, leafOut = 0f;
+                int rootN = 0, leafN = 0;
+                foreach (var r in vis.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r == null) continue;
+                    if (!TryGetLocalBounds(r.gameObject, invRoot, out var rb)) continue;
+                    float outward = (rb.center.x - b.center.x) * radial.x + (rb.center.z - b.center.z) * radial.z;
+                    if (IsCarrotLeafRenderer(r)) { leafOut += outward; leafN++; }
+                    else { rootOut += outward; rootN++; }
+                }
+                if (rootN == 0 || leafN == 0) return b.center.y < (b.min.y + b.max.y) * 0.42f;
+                return (rootOut / rootN) + 0.004f < (leafOut / leafN);
+            }
+            catch (Exception) { return false; }
         }
 
         /// <summary>Stand a plant so the wider head / flower sits above the stem.</summary>
@@ -1705,11 +1849,9 @@ namespace SupplyBarrels
                 : (mat.HasProperty("_Smoothness") ? mat.GetFloat("_Smoothness") : 0.2f);
             bool cutout = MaterialUsesCutout(mat);
 
-            // Alpha-cutout foliage (Carrot / Turnip greens) must stay on Standard cutout.
-            // Opaque Custom/Piece drops the leaf margins and paints them as solid black quads.
-            Shader lit = cutout
-                ? (Shader.Find("Standard") ?? Shader.Find("Custom/Piece") ?? Shader.Find("Diffuse"))
-                : (Shader.Find("Custom/Piece") ?? Shader.Find("Standard") ?? Shader.Find("Diffuse"));
+            // Valheim's player build keeps Custom/Piece cutout compiled (straw roofs, beds).
+            // Unity Standard _ALPHATEST_ON is stripped, so leafy greens became solid black quads.
+            Shader lit = Shader.Find("Custom/Piece") ?? Shader.Find("Custom/Vegetation") ?? Shader.Find("Standard") ?? Shader.Find("Diffuse");
             Material clean = lit != null ? new Material(lit) : new Material(mat);
             clean.name = "sb_sanitized_" + (mat.name ?? "mat");
             if (clean.HasProperty("_MainTex") && mainTex != null) clean.SetTexture("_MainTex", mainTex);
@@ -1728,7 +1870,7 @@ namespace SupplyBarrels
             if (clean.HasProperty("_Smoothness")) clean.SetFloat("_Smoothness", gloss);
 
             if (cutout)
-                ConfigureStandardCutout(clean, cutoff > 0.01f ? cutoff : 0.5f);
+                ConfigurePieceCutout(clean, cutoff > 0.01f ? cutoff : 0.5f);
             else
             {
                 if (clean.HasProperty("_Cutoff")) clean.SetFloat("_Cutoff", 0f);
@@ -1747,7 +1889,14 @@ namespace SupplyBarrels
         {
             if (mat == null || mat.shader == null) return false;
             string shader = mat.shader.name ?? "";
-            if (ShaderLooksStaticLit(shader)) return false;
+            if (ShaderLooksStaticLit(shader))
+            {
+                // Opaque Custom/Piece can stay. Standard cutout (Feathers, Dandelion) must move to
+                // Custom/Piece cutout because the player build strips Standard alpha-test variants.
+                if (MaterialUsesCutout(mat) && shader.IndexOf("Custom/Piece", StringComparison.OrdinalIgnoreCase) < 0)
+                    return true;
+                return false;
+            }
             if (ContainsAny(shader, "Vegetation", "Grass", "Foliage", "Plant", "Tree", "Leaf")) return true;
             foreach (var prop in new[]
             {
@@ -1773,10 +1922,10 @@ namespace SupplyBarrels
         }
 
         /// <summary>
-        /// Unity Standard alpha-cutout setup. Used for leafy greens so transparent leaf margins
-        /// stay punched out after wind / camera-fade shaders are stripped.
+        /// Custom/Piece alpha-cutout setup used by vanilla straw roofs and beds. Keeps leaf,
+        /// feather and flower margins punched out without wind sway or camera-distance fade.
         /// </summary>
-        private static void ConfigureStandardCutout(Material clean, float cutoff)
+        private static void ConfigurePieceCutout(Material clean, float cutoff)
         {
             if (clean == null) return;
             if (clean.HasProperty("_Mode")) clean.SetFloat("_Mode", 1f);
@@ -1789,6 +1938,11 @@ namespace SupplyBarrels
             clean.DisableKeyword("_ALPHAPREMULTIPLY_ON");
             clean.renderQueue = (int)RenderQueue.AlphaTest;
             if (clean.HasProperty("_Cutoff")) clean.SetFloat("_Cutoff", cutoff > 0.01f ? cutoff : 0.5f);
+            if (clean.HasProperty("_Cull")) clean.SetFloat("_Cull", 0f);
+            if (clean.HasProperty("_TwoSidedNormals")) clean.SetFloat("_TwoSidedNormals", 1f);
+            clean.EnableKeyword("_TWOSIDEDNORMALS_ON");
+            if (clean.HasProperty("_AddRain")) clean.SetFloat("_AddRain", 0f);
+            if (clean.HasProperty("_AddSnow")) clean.SetFloat("_AddSnow", 0f);
         }
 
         private static bool MaterialUsesCutout(Material mat)
@@ -2346,7 +2500,7 @@ namespace SupplyBarrels
                 }
 
                 float holderLift = fill.transform.localPosition.y;
-                if (IsFlintItem(itemName))
+                if (IsFlintItem(itemName) || IsBlackMarbleItem(itemName))
                 {
                     float limit = rimRadius - FillMargin;
                     foreach (Transform child in fill.transform)
@@ -2369,7 +2523,7 @@ namespace SupplyBarrels
                 bool upright = IsUprightPlant(itemName);
                 // 0.0.31: keep the deeper-layer bed tucked under the lower third of the top copies
                 // so it fills gaps without swelling up through nails, feathers or flower stems.
-                float domeH = upright ? 0.012f : 0.10f * opening;
+                float domeH = upright ? 0.008f : 0.10f * opening;
                 float bedEdgeY = openTop ? rimY - 0.055f * rimRadius : rimY + 0.01f;
 
                 float equatorSum = 0f;
@@ -2394,14 +2548,14 @@ namespace SupplyBarrels
                 if (equatorN > 0) bedEdgeY = equatorSum / equatorN;
                 if (!float.IsInfinity(topLimit) && bedEdgeY > topLimit) bedEdgeY = topLimit;
                 if (upright && !float.IsInfinity(minItemY))
-                    bedEdgeY = Mathf.Min(bedEdgeY, minItemY + 0.018f);
+                    bedEdgeY = Mathf.Min(bedEdgeY, minItemY + 0.010f);
 
                 float peak = bedEdgeY + domeH + (upright ? 0f : RiceBump(0f, 0f, bedR, domeH));
                 float minPeak = floorY + (upright ? 0.018f : 0.032f);
                 if (peak < minPeak) bedEdgeY += minPeak - peak;
                 if (!float.IsInfinity(topLimit) && bedEdgeY > topLimit) bedEdgeY = topLimit;
-                if (upright && !float.IsInfinity(minItemY) && bedEdgeY + domeH > minItemY + 0.028f)
-                    bedEdgeY = minItemY + 0.028f - domeH;
+                if (upright && !float.IsInfinity(minItemY) && bedEdgeY + domeH > minItemY + 0.016f)
+                    bedEdgeY = minItemY + 0.016f - domeH;
 
                 float skirt = Mathf.Max(0.08f, bedEdgeY - floorY + 0.04f);
                 var bed = new GameObject("sb_fill_bed");
@@ -2435,10 +2589,10 @@ namespace SupplyBarrels
             if (IsNonLiquidLookalike(itemName)) return false;
             if (LooksLikeWater(itemName)) return true;
             if (LooksLikeMeadBase(itemName) || LooksLikeMead(itemName)) return true;
-            if (NameHas(itemName, "milk")) return true;
-            if (ItemIs(itemName, "Sap", "$item_sap") || itemName.Equals("sap", StringComparison.OrdinalIgnoreCase)) return true;
-            if (NameHas(itemName, "barleywine") || NameHas(itemName, "potion")) return true;
-            if (EndsWithAny(itemName, "Oil", "Broth", "Vinegar", "Wine", "Ale", "Beer")) return true;
+            if (HasNameToken(itemName, "milk", "sap", "potion", "barleywine",
+                "oil", "broth", "vinegar", "wine", "ale", "beer",
+                "juice", "soup", "tea", "coffee"))
+                return true;
             return false;
         }
 
@@ -2449,11 +2603,59 @@ namespace SupplyBarrels
                 || NameHas(itemName, "water seed")
                 || NameHas(itemName, "waterseed")
                 || NameHas(itemName, "meadow")
-                || NameHas(itemName, "sapling")
-                || NameHas(itemName, "honey")
+                || HasNameToken(itemName, "kale", "sapling", "scale", "serpentscale",
+                    "pale", "whale", "soil", "foil", "honey", "tar")
                 || ItemIs(itemName, "Tar", "$item_tar")
                 || NameHas(itemName, "boiledegg")
                 || NameHas(itemName, "boiled egg");
+        }
+
+        /// <summary>
+        /// Token / word-boundary match. Splits on punctuation and camelCase so "Kale" is not "Ale",
+        /// "SerpentScale" is not "Ale", and "sapling" is not "Sap".
+        /// </summary>
+        private static bool HasNameToken(string itemName, params string[] tokens)
+        {
+            if (string.IsNullOrEmpty(itemName) || tokens == null || tokens.Length == 0) return false;
+            var parts = TokenizeItemName(itemName);
+            foreach (var token in tokens)
+            {
+                if (string.IsNullOrEmpty(token)) continue;
+                foreach (var part in parts)
+                    if (part.Equals(token, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        private static List<string> TokenizeItemName(string itemName)
+        {
+            var parts = new List<string>();
+            if (string.IsNullOrEmpty(itemName)) return parts;
+            string raw = itemName.Trim();
+            if (raw.StartsWith("$item_", StringComparison.OrdinalIgnoreCase)) raw = raw.Substring(6);
+            else if (raw.StartsWith("$", StringComparison.Ordinal)) raw = raw.Substring(1);
+
+            var buf = new System.Text.StringBuilder();
+            void Flush()
+            {
+                if (buf.Length == 0) return;
+                parts.Add(buf.ToString());
+                buf.Length = 0;
+            }
+            for (int i = 0; i < raw.Length; i++)
+            {
+                char c = raw[i];
+                if (!char.IsLetterOrDigit(c))
+                {
+                    Flush();
+                    continue;
+                }
+                if (buf.Length > 0 && char.IsUpper(c) && (char.IsLower(raw[i - 1]) || (i + 1 < raw.Length && char.IsLower(raw[i + 1]) && char.IsUpper(raw[i - 1]))))
+                    Flush();
+                buf.Append(c);
+            }
+            Flush();
+            return parts;
         }
 
         private static bool LooksLikeWater(string itemName)
@@ -2479,21 +2681,8 @@ namespace SupplyBarrels
         private static bool LooksLikeMead(string itemName)
         {
             if (string.IsNullOrEmpty(itemName)) return false;
-            if (itemName.StartsWith("Meadow", StringComparison.OrdinalIgnoreCase) || NameHas(itemName, "meadow")) return false;
-            if (itemName.StartsWith("Mead", StringComparison.OrdinalIgnoreCase)) return true;
-            return NameHas(itemName, "$item_mead") || NameHas(itemName, " mead") || NameHas(itemName, "mead:");
-        }
-
-        private static bool EndsWithAny(string itemName, params string[] suffixes)
-        {
-            if (string.IsNullOrEmpty(itemName) || suffixes == null) return false;
-            string trimmed = itemName.Trim();
-            foreach (var suffix in suffixes)
-            {
-                if (string.IsNullOrEmpty(suffix)) continue;
-                if (trimmed.Equals(suffix, StringComparison.OrdinalIgnoreCase)) return true;
-                if (trimmed.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return true;
-            }
+            if (itemName.StartsWith("Meadow", StringComparison.OrdinalIgnoreCase) || HasNameToken(itemName, "meadow")) return false;
+            if (HasNameToken(itemName, "mead", "meadbase")) return true;
             return false;
         }
 
@@ -2630,16 +2819,20 @@ namespace SupplyBarrels
             }
             mid = Color.Lerp(mid, fallback, samples.Count > 8 ? 0.28f : 0.62f);
             mid.a = 1f;
-            bool darkBed = IsNailItem(itemName) || IsFeatherItem(itemName);
+            bool darkBed = IsNailItem(itemName) || IsBlackMarbleItem(itemName);
             if (darkBed)
             {
                 mid = Color.Lerp(mid, fallback, 0.55f);
                 mid = ScaleRgb(mid, 0.62f);
             }
+            if (IsTurnipItem(itemName) || IsUprightPlant(itemName) || IsFeatherItem(itemName))
+                mid = Color.Lerp(mid, fallback, 0.58f);
             // Keep the interior layer readable in torch/ambient light: not crushed, not neon.
             float luma = Luma(mid);
-            if (!darkBed && luma < 0.30f) mid = Color.Lerp(mid, Color.white, 0.28f);
+            if (!darkBed && luma < 0.30f) mid = Color.Lerp(mid, Color.white, IsFeatherItem(itemName) ? 0.18f : 0.28f);
             if (luma > 0.82f) mid = Color.Lerp(mid, fallback, 0.35f);
+            if (IsTurnipItem(itemName) && Luma(mid) > 0.56f) mid = ScaleRgb(mid, 0.56f / Mathf.Max(Luma(mid), 0.01f));
+            if (IsUprightPlant(itemName) && Luma(mid) > 0.42f) mid = ScaleRgb(mid, 0.42f / Mathf.Max(Luma(mid), 0.01f));
             if (darkBed && Luma(mid) > 0.42f) mid = ScaleRgb(mid, 0.42f / Mathf.Max(Luma(mid), 0.01f));
             mid.r = Mathf.Clamp01(mid.r);
             mid.g = Mathf.Clamp01(mid.g);
@@ -2753,7 +2946,7 @@ namespace SupplyBarrels
                 || NameHas(itemName, "blackmetal")) return SpeckleKind.Metal;
             if (IsFeatherItem(itemName)) return SpeckleKind.Organic;
             if (NameHas(itemName, "bone") || ItemIs(itemName, "BoneFragments", "$item_bonefragments")) return SpeckleKind.Bone;
-            if (IsFlintItem(itemName) || IsLumpItem(itemName) || NameHas(itemName, "stone") || NameHas(itemName, "ore"))
+            if (IsFlintItem(itemName) || IsBlackMarbleItem(itemName) || IsLumpItem(itemName) || NameHas(itemName, "stone") || NameHas(itemName, "ore"))
                 return SpeckleKind.Pebble;
             return SpeckleKind.Organic;
         }
@@ -2828,7 +3021,10 @@ namespace SupplyBarrels
             if (ItemIs(itemName, "BronzeNails", "$item_bronzenails") || NameHas(itemName, "bronze")) return new Color(0.34f, 0.20f, 0.10f, 1f);
             if (ItemIs(itemName, "IronNails", "$item_ironnails") || NameHas(itemName, "ironnail")) return new Color(0.26f, 0.28f, 0.32f, 1f);
             if (IsNailItem(itemName)) return new Color(0.28f, 0.29f, 0.32f, 1f);
-            if (IsFeatherItem(itemName)) return new Color(0.28f, 0.26f, 0.24f, 1f);
+            if (IsFeatherItem(itemName)) return new Color(0.84f, 0.82f, 0.76f, 1f);
+            if (IsTurnipItem(itemName)) return new Color(0.58f, 0.46f, 0.40f, 1f);
+            if (IsUprightPlant(itemName)) return new Color(0.34f, 0.36f, 0.22f, 1f);
+            if (IsBlackMarbleItem(itemName)) return new Color(0.20f, 0.20f, 0.22f, 1f);
             if (NameHas(itemName, "bone")) return new Color(0.78f, 0.74f, 0.64f, 1f);
             if (ItemIs(itemName, "Resin", "$item_resin") || NameHas(itemName, "resin")) return new Color(0.78f, 0.52f, 0.16f, 1f);
             if (ItemIs(itemName, "Honey", "$item_honey") || NameHas(itemName, "honey")) return new Color(0.86f, 0.64f, 0.18f, 1f);
@@ -2838,7 +3034,7 @@ namespace SupplyBarrels
             if (NameHas(itemName, "pumpkin")) return new Color(0.86f, 0.46f, 0.10f, 1f);
             if (ItemIs(itemName, "GreydwarfEye", "$item_greydwarfeye") || NameHas(itemName, "greydwarf")) return new Color(0.62f, 0.70f, 0.42f, 1f);
             if (NameHas(itemName, "coal")) return new Color(0.22f, 0.22f, 0.24f, 1f);
-            if (NameHas(itemName, "stone")) return new Color(0.50f, 0.50f, 0.48f, 1f);
+            if (NameHas(itemName, "stone") && !IsBlackMarbleItem(itemName)) return new Color(0.50f, 0.50f, 0.48f, 1f);
             return new Color(0.58f, 0.50f, 0.40f, 1f);
         }
 
