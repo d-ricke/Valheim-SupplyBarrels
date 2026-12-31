@@ -64,8 +64,6 @@ namespace SupplyBarrels
                         bool grainBed = string.Equals(rt.Def.Item, "rice", StringComparison.OrdinalIgnoreCase) || IsOatItem(rt.Def.Item);
                         if (!liquid && !grainBed)
                             RaiseMoundAboveRim(barrel, fill.gameObject);
-                        if (!liquid && IsCornItem(rt.Def.Item))
-                            RaiseCornMound(barrel, fill.gameObject);
                         if (!liquid) ClampFillToBarrel(barrel, fill.gameObject);
                         if (!liquid) SeatFillBed(barrel, fill.gameObject, rt.Def.Item);
                     }
@@ -373,6 +371,8 @@ namespace SupplyBarrels
             float scale = NaturalScaleForOpening(fitExtent, opening, fitFraction, mul);
             // Oat drops are large clusters; keep them at the 0.50 floor so the barrel fills with smaller grains.
             if (IsOatItem(itemName)) scale = Mathf.Min(scale, NaturalScaleFloor * mul);
+            // Feather cards are authored at natural size; do not shrink them to the old drop-fit fraction.
+            if (IsFeatherItem(itemName)) scale = mul;
 
             // Base rotations: long items lie with their long axis along X, flat items lie with their thin axis up.
             // Thistle and dandelion stand heads-up so the barrel shows the flower heads instead of a sideways stalk bundle.
@@ -562,11 +562,11 @@ namespace SupplyBarrels
                         OrientFlintAlongRim(placed[i], invRoot, center, rimRadius);
                         ClampItemMesh(placed[i], invRoot, center, rimY, rimRadius - FillMargin, FillFloorY, true);
                     }
-                    if (uprightPlant || IsFeatherItem(itemName))
+                    if (uprightPlant)
                     {
                         if (TryGetLocalBounds(placed[i], invRoot, out var lifted))
                         {
-                            float wantTop = rimY + (uprightPlant ? 0.085f : 0.028f);
+                            float wantTop = rimY + 0.085f;
                             if (lifted.max.y < wantTop)
                                 placed[i].transform.localPosition += new Vector3(0f, wantTop - lifted.max.y, 0f);
                         }
@@ -574,6 +574,9 @@ namespace SupplyBarrels
                     if (TryGetLocalBounds(placed[i], invRoot, out var seated)) bounds[i] = seated;
                 }
             }
+
+            if (spread && IsCornItem(itemName))
+                AddCornTopLayer(holder, itemPrefab, placed, bounds, scale, align, invRoot, center, rimY, rimRadius);
 
             string extra = fromParts ? $", split into {parts.Count} pieces ({splitNote})"
                 : (wholePile ? $", whole pile spread over the opening ({splitNote})" : (splitNote.Length > 0 ? $" ({splitNote})" : ""));
@@ -824,12 +827,6 @@ namespace SupplyBarrels
             float rMid = Mathf.Clamp(rOuter * 0.58f, rimRadius * 0.28f, rOuter * 0.72f);
             int outerN = halfExt < rimRadius * 0.16f ? 12 : 10;
             int midN = halfExt < rimRadius * 0.16f ? 8 : 7;
-            bool corn = IsCornItem(itemName);
-            if (corn)
-            {
-                outerN = 16;
-                midN = 12;
-            }
 
             var slots = new List<Slot>();
             var lifts = new List<float>();
@@ -844,7 +841,6 @@ namespace SupplyBarrels
                     float tilt = (Hash01(k, salt + 3) - 0.5f) * 18f;
                     float q = Mathf.Clamp01(rr / Mathf.Max(rOuter, 0.01f));
                     float h = lift + dome * (1f - q * q) + (Hash01(k, salt + 4) - 0.5f) * 0.012f;
-                    if (corn) h += 0.028f;
                     slots.Add(new Slot(rr * Mathf.Cos(ang) / rimRadius, rr * Mathf.Sin(ang) / rimRadius, layer, yaw, tilt));
                     lifts.Add(h);
                 }
@@ -868,22 +864,9 @@ namespace SupplyBarrels
                 float rr = 0.038f + Hash01(k, 81) * 0.055f;
                 float yaw = Hash01(k, 82) * 360f;
                 float tilt = (Hash01(k, 83) - 0.5f) * 16f;
-                float h = (corn ? 0.068f : 0.040f) + Hash01(k, 84) * 0.018f;
+                float h = 0.040f + Hash01(k, 84) * 0.018f;
                 slots.Add(new Slot(rr * Mathf.Cos(ang) / rimRadius, rr * Mathf.Sin(ang) / rimRadius, 1, yaw, tilt));
                 lifts.Add(h);
-            }
-            if (corn)
-            {
-                for (int k = 0; k < 8; k++)
-                {
-                    float ang = (k * 45f + 8f + (Hash01(k, 86) - 0.5f) * 18f) * Mathf.Deg2Rad;
-                    float rr = 0.070f + Hash01(k, 87) * 0.055f;
-                    float yaw = Hash01(k, 88) * 360f;
-                    float tilt = (Hash01(k, 89) - 0.5f) * 14f;
-                    float h = 0.086f + Hash01(k, 90) * 0.016f;
-                    slots.Add(new Slot(rr * Mathf.Cos(ang) / rimRadius, rr * Mathf.Sin(ang) / rimRadius, 1, yaw, tilt));
-                    lifts.Add(h);
-                }
             }
             ringLift = lifts.ToArray();
             return slots.ToArray();
@@ -976,7 +959,7 @@ namespace SupplyBarrels
             float extPull = large ? 0.70f : ((flint || marble) ? 0.34f : 0.90f);
             float minOuter = large ? 0.36f : ((flint || marble) ? 0.76f : 0.48f);
             float rOuter = Mathf.Clamp(limit - halfExt * extPull, rimRadius * minOuter, limit - 0.008f);
-            float domeH = IsLumpItem(itemName) ? 0.062f : (berry ? 0.054f : (IsCornItem(itemName) ? 0.078f : 0.050f));
+            float domeH = IsLumpItem(itemName) ? 0.062f : (berry ? 0.054f : 0.050f);
 
             // Area packing: N = openingArea / (itemFootprintArea * packingFactor).
             // packingFactor is spacing^2, so berries at 0.72-0.80 of diameter overlap cheek-to-cheek
@@ -990,10 +973,10 @@ namespace SupplyBarrels
             // Tiny natural drops (berries, seeds) can still pack densely; larger natural items
             // land at a lower count from the same area formula.
             int maxN = halfExt < rimRadius * 0.055f ? 210 : (berry || halfExt < rimRadius * 0.10f ? 160 : 120);
-            if (IsCornItem(itemName))
+            if (IsFeatherItem(itemName))
             {
-                minN = Mathf.Max(minN, 18);
-                maxN = Mathf.Max(maxN, 36);
+                minN = Mathf.Max(minN, 54);
+                maxN = Mathf.Max(maxN, 66);
             }
             n = Mathf.Clamp(n, minN, maxN);
 
@@ -1039,9 +1022,8 @@ namespace SupplyBarrels
             if (IsOatItem(itemName)) return 0.52f;
             if (IsLumpItem(itemName)) return 0.84f;
             if (IsNailItem(itemName)) return 0.62f;
-            if (IsFeatherItem(itemName)) return 0.64f;
+            if (IsFeatherItem(itemName)) return 0.46f;
             if (IsTurnipItem(itemName) || IsOnionItem(itemName)) return 0.86f;
-            if (IsCornItem(itemName)) return 0.72f;
             if (IsLargeProduceItem(itemName)) return 0.90f;
             return 0.90f;
         }
@@ -1408,33 +1390,57 @@ namespace SupplyBarrels
             Plugin.Log?.LogInfo($"SupplyBarrels: {barrel.name} mound raised {dy:0.###} m: top {top + dy:0.###}, outer top {(outerTop > float.MinValue ? outerTop + dy : top + dy):0.###}, bottom {bottom + dy:0.###}.");
         }
 
-        /// <summary>Corn cobs lie flatter than garlic or berries, so lift the pile until it domes slightly above the rim.</summary>
-        internal static void RaiseCornMound(GameObject barrel, GameObject fill)
+        /// <summary>
+        /// Keep the pre-ac67144 corn pose, then add a few more ears on top of that same mound.
+        /// Extra ears use the same align as the base pile so yellow kernels stay facing up.
+        /// </summary>
+        private static void AddCornTopLayer(GameObject holder, GameObject itemPrefab, List<GameObject> placed, List<Bounds> bounds,
+            float scale, Quaternion align, Matrix4x4 invRoot, Vector3 center, float rimY, float rimRadius)
         {
-            if (barrel == null || fill == null) return;
-            var toLocal = barrel.transform.worldToLocalMatrix;
-            float rimY = UniformBarrel.Height;
-            float top = float.MinValue, outerTop = float.MinValue;
-            foreach (var r in fill.GetComponentsInChildren<Renderer>(false))
+            if (holder == null || itemPrefab == null || placed == null || placed.Count == 0) return;
+            float moundTop = float.MinValue;
+            foreach (var b in bounds) moundTop = Mathf.Max(moundTop, b.max.y);
+            if (moundTop == float.MinValue) return;
+            const int extra = 7;
+            for (int k = 0; k < extra; k++)
             {
-                if (r == null || !r.enabled) continue;
-                if (IsFillBedRenderer(r.transform, fill.transform)) continue;
-                Bounds wb;
-                if (r is SkinnedMeshRenderer smr) wb = smr.bounds;
-                else { var mf = r.GetComponent<MeshFilter>(); if (mf == null || mf.sharedMesh == null) continue; wb = TransformBounds(mf.sharedMesh.bounds, r.transform.localToWorldMatrix); }
-                Bounds b = TransformBounds(wb, toLocal);
-                top = Mathf.Max(top, b.max.y);
-                float d = new Vector2(b.center.x, b.center.z).magnitude;
-                if (d > UniformBarrel.InnerRadius * 0.40f) outerTop = Mathf.Max(outerTop, b.max.y);
+                var vis = MakeVisual(itemPrefab, holder.transform);
+                if (vis == null) continue;
+                vis.transform.localScale = vis.transform.localScale * scale;
+                float yaw = Hash01(k, 101) * 360f;
+                float tilt = (Hash01(k, 102) - 0.5f) * 10f;
+                Quaternion pose = Quaternion.Euler(0f, yaw, 0f) * align;
+                if (tilt != 0f)
+                {
+                    float td = (yaw + 90f) * Mathf.Deg2Rad;
+                    pose = Quaternion.AngleAxis(tilt, new Vector3(Mathf.Cos(td), 0f, Mathf.Sin(td))) * pose;
+                }
+                vis.transform.localRotation = pose * vis.transform.localRotation;
+                if (!TryGetLocalBounds(vis, invRoot, out var b))
+                {
+                    UnityEngine.Object.DestroyImmediate(vis);
+                    continue;
+                }
+                float ang = (k * 51f + 18f) * Mathf.Deg2Rad;
+                float rr = 0.035f + Hash01(k, 103) * 0.055f;
+                float px = center.x + rr * Mathf.Cos(ang);
+                float pz = center.z + rr * Mathf.Sin(ang);
+                vis.transform.localPosition += new Vector3(px - b.center.x, 0f, pz - b.center.z);
+                if (!TryGetLocalBounds(vis, invRoot, out b))
+                {
+                    UnityEngine.Object.DestroyImmediate(vis);
+                    continue;
+                }
+                float wantBottom = moundTop - 0.012f - 0.010f * (k % 3);
+                vis.transform.localPosition += new Vector3(0f, wantBottom - b.min.y, 0f);
+                if (!ClampItemMesh(vis, invRoot, center, rimY, rimRadius - FillMargin, FillFloorY, true))
+                {
+                    UnityEngine.Object.DestroyImmediate(vis);
+                    continue;
+                }
+                placed.Add(vis);
+                if (TryGetLocalBounds(vis, invRoot, out b)) bounds.Add(b);
             }
-            if (top == float.MinValue) return;
-            float wantTop = rimY + 0.11f;
-            float wantOuter = rimY + 0.045f;
-            float dy = wantTop - top;
-            if (outerTop > float.MinValue) dy = Mathf.Max(dy, wantOuter - outerTop);
-            if (top + dy > rimY + 0.15f) dy = rimY + 0.15f - top;
-            if (dy > 0.001f) fill.transform.localPosition += new Vector3(0f, dy, 0f);
-            Plugin.Log?.LogInfo($"SupplyBarrels: {barrel.name} corn mound raised {dy:0.###} m: top {top + dy:0.###}.");
         }
 
         /// <summary>
@@ -1973,6 +1979,8 @@ namespace SupplyBarrels
         private static Mesh _featherMesh;
         private static Material _featherMat;
         private static Texture2D _featherTex;
+        private static Vector4 _featherUv = new Vector4(0f, 0f, 1f, 1f);
+        private static float _featherAspect = 0.62f;
 
         private static GameObject MakeFillVisual(GameObject itemPrefab, Transform parent, string itemName, int index)
         {
@@ -1982,8 +1990,8 @@ namespace SupplyBarrels
         }
 
         /// <summary>
-        /// Vanilla Feathers drops read as dark crumpled fabric in a barrel. Build a lit 3D plume
-        /// coloured from the Feathers inventory icon so the fill looks like pale feathers.
+        /// Broad arched feather card textured from the Feathers inventory icon. The vanilla drop mesh
+        /// reads as dark fabric, and the earlier opaque plume strips read as twigs.
         /// </summary>
         private static GameObject MakeFeatherVisual(Transform parent, GameObject itemPrefab, int index)
         {
@@ -1991,72 +1999,91 @@ namespace SupplyBarrels
             var vis = new GameObject("sb_item_visual");
             vis.transform.SetParent(parent, false);
             vis.layer = parent.gameObject.layer;
-            vis.AddComponent<MeshFilter>().sharedMesh = FeatherMesh();
+            vis.AddComponent<MeshFilter>().sharedMesh = FeatherMesh(itemPrefab);
             var mr = vis.AddComponent<MeshRenderer>();
             mr.sharedMaterial = FeatherMaterial(itemPrefab);
-            float len = 0.118f + Hash01(index, 61) * 0.028f;
-            float wid = 0.92f + Hash01(index, 62) * 0.16f;
-            vis.transform.localScale = new Vector3(wid, 1f, len / 0.132f);
+            float len = 0.20f + Hash01(index, 61) * 0.08f;
+            float wid = 0.94f + Hash01(index, 62) * 0.12f;
+            vis.transform.localScale = new Vector3(wid, 1f, len / 0.24f);
             vis.transform.localRotation = Quaternion.Euler(
-                (Hash01(index, 63) - 0.5f) * 28f,
+                (Hash01(index, 63) - 0.5f) * 14f,
                 Hash01(index, 64) * 360f,
-                (Hash01(index, 65) - 0.5f) * 36f);
+                (Hash01(index, 65) - 0.5f) * 16f);
             return vis;
         }
 
         private static Material FeatherMaterial(GameObject itemPrefab)
         {
             if (_featherMat != null) return _featherMat;
-            Color shaft, vane, tip;
-            SampleFeatherPalette(itemPrefab, out shaft, out vane, out tip);
-            _featherTex = BuildFeatherTexture(shaft, vane, tip);
-            // Use the same lit opaque Custom/Piece path as rice grains and marble chunks.
-            Material src = FindOpaquePieceSource();
-            Material m = src != null ? new Material(src) : MaterialUtil.NewPieceMaterial(null, "sb_feather");
-            m.name = "sb_feather";
-            Texture albedo = _featherTex != null ? (Texture)_featherTex : Texture2D.whiteTexture;
-            MaterialUtil.SetIf2D(m, "_MainTex", albedo);
-            if (m.HasProperty("_DiffuseTex")) m.SetTexture("_DiffuseTex", albedo);
-            MaterialUtil.FinishOpaque(m);
-            Color cream = new Color(0.93f, 0.89f, 0.80f, 1f);
-            if (m.HasProperty("_Color")) m.SetColor("_Color", cream);
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", cream);
+            Texture albedo = ResolveFeatherTexture(itemPrefab);
+            // Clone the vanilla Feathers cutout material so the player build keeps the compiled
+            // Standard _ALPHATEST_ON variant. A brand-new Standard cutout can strip and go black.
+            Material src = FindFeatherCutoutSource(itemPrefab);
+            Material m;
+            if (src != null) m = new Material(src);
+            else
+            {
+                Shader sh = Shader.Find("Standard") ?? Shader.Find("Custom/Piece") ?? Shader.Find("Diffuse");
+                m = new Material(sh);
+            }
+            m.name = "sb_feather_card";
+            if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", albedo);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", Color.white);
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
+            if (m.HasProperty("_Mode")) m.SetFloat("_Mode", 1f);
+            m.SetOverrideTag("RenderType", "TransparentCutout");
+            m.EnableKeyword("_ALPHATEST_ON");
+            m.DisableKeyword("_ALPHABLEND_ON");
+            m.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            if (m.HasProperty("_Cutoff")) m.SetFloat("_Cutoff", 0.35f);
+            if (m.HasProperty("_ZWrite")) m.SetInt("_ZWrite", 1);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
-            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.18f);
-            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.18f);
-            m.renderQueue = (int)RenderQueue.Geometry;
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.1f);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.1f);
+            if (m.HasProperty("_Cull")) m.SetFloat("_Cull", 0f);
+            DisableWindAndFade(m);
+            m.renderQueue = 2450;
             _featherMat = m;
             return m;
         }
 
-        private static Material FindOpaquePieceSource()
+        private static Material FindFeatherCutoutSource(GameObject itemPrefab)
         {
             try
             {
-                var rice = Plugin.FindItemPrefab("rice");
-                if (rice != null)
-                    foreach (var r in rice.GetComponentsInChildren<MeshRenderer>(true))
-                        if (r != null && r.sharedMaterial != null && r.sharedMaterial.shader != null
-                            && r.sharedMaterial.shader.name == "Custom/Piece")
-                            return r.sharedMaterial;
-            }
-            catch (Exception) { }
-            try
-            {
-                var marble = Plugin.FindItemPrefab("BlackMarble");
-                if (marble != null)
-                    foreach (var r in marble.GetComponentsInChildren<MeshRenderer>(true))
-                        if (r != null && r.sharedMaterial != null) return r.sharedMaterial;
+                GameObject prefab = itemPrefab != null ? itemPrefab : Plugin.FindItemPrefab("Feathers");
+                if (prefab == null) return null;
+                foreach (var r in prefab.GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    if (r == null || r.sharedMaterial == null) continue;
+                    if (MaterialUsesCutout(r.sharedMaterial)) return r.sharedMaterial;
+                }
+                foreach (var r in prefab.GetComponentsInChildren<MeshRenderer>(true))
+                    if (r != null && r.sharedMaterial != null) return r.sharedMaterial;
             }
             catch (Exception) { }
             return null;
         }
 
-        private static void SampleFeatherPalette(GameObject itemPrefab, out Color shaft, out Color vane, out Color tip)
+        private static Texture ResolveFeatherTexture(GameObject itemPrefab)
         {
-            shaft = new Color(0.91f, 0.87f, 0.76f, 1f);
-            vane = new Color(0.80f, 0.76f, 0.68f, 1f);
-            tip = new Color(0.62f, 0.56f, 0.48f, 1f);
+            Sprite icon = FindFeatherIcon(itemPrefab);
+            if (icon != null && icon.texture != null)
+            {
+                _featherUv = SpriteUvRect(icon);
+                float w = Mathf.Max(1f, icon.rect.width);
+                float h = Mathf.Max(1f, icon.rect.height);
+                _featherAspect = Mathf.Clamp(w / h, 0.35f, 1.4f);
+                return icon.texture;
+            }
+            _featherUv = new Vector4(0f, 0f, 1f, 1f);
+            _featherAspect = 0.55f;
+            if (_featherTex == null) _featherTex = BuildFallbackFeatherTexture();
+            return _featherTex;
+        }
+
+        private static Sprite FindFeatherIcon(GameObject itemPrefab)
+        {
             try
             {
                 var drop = itemPrefab != null ? itemPrefab.GetComponent<ItemDrop>() : null;
@@ -2065,48 +2092,37 @@ namespace SupplyBarrels
                     var prefab = Plugin.FindItemPrefab("Feathers");
                     drop = prefab != null ? prefab.GetComponent<ItemDrop>() : null;
                 }
-                Sprite icon = null;
                 var icons = drop?.m_itemData?.m_shared?.m_icons;
-                if (icons != null && icons.Length > 0) icon = icons[0];
-                if (icon == null || icon.texture == null) return;
-                Texture2D readable = MakeReadableTexture(icon.texture);
-                if (readable == null) return;
-                Rect tr = icon.textureRect;
-                float sx = icon.texture.width > 0 ? readable.width / (float)icon.texture.width : 1f;
-                float sy = icon.texture.height > 0 ? readable.height / (float)icon.texture.height : 1f;
-                int x0 = Mathf.Clamp(Mathf.FloorToInt(tr.x * sx), 0, readable.width - 1);
-                int y0 = Mathf.Clamp(Mathf.FloorToInt(tr.y * sy), 0, readable.height - 1);
-                int x1 = Mathf.Clamp(Mathf.CeilToInt(tr.xMax * sx), x0 + 1, readable.width);
-                int y1 = Mathf.Clamp(Mathf.CeilToInt(tr.yMax * sy), y0 + 1, readable.height);
-                var samples = new List<Color>();
-                int stepX = Mathf.Max(1, (x1 - x0) / 16);
-                int stepY = Mathf.Max(1, (y1 - y0) / 16);
-                for (int y = y0; y < y1; y += stepY)
-                    for (int x = x0; x < x1; x += stepX)
-                    {
-                        Color c = readable.GetPixel(x, y);
-                        if (c.a < 0.40f || Luma(c) < 0.18f) continue;
-                        samples.Add(c);
-                    }
-                if (readable != icon.texture) UnityEngine.Object.DestroyImmediate(readable);
-                if (samples.Count == 0) return;
-                samples.Sort((a, b) => Luma(b).CompareTo(Luma(a)));
-                int hi = Mathf.Max(1, samples.Count / 4);
-                int loStart = Mathf.Min(samples.Count - 1, samples.Count * 3 / 4);
-                Color light = Color.black, mid = Color.black, dark = Color.black;
-                for (int i = 0; i < hi; i++) light += samples[i];
-                light /= hi;
-                int midN = 0;
-                for (int i = hi; i < loStart; i++) { mid += samples[i]; midN++; }
-                if (midN > 0) mid /= midN; else mid = light;
-                int darkN = 0;
-                for (int i = loStart; i < samples.Count; i++) { dark += samples[i]; darkN++; }
-                if (darkN > 0) dark /= darkN; else dark = mid;
-                shaft = LiftFeatherTone(light, 0.78f);
-                vane = LiftFeatherTone(mid, 0.68f);
-                tip = LiftFeatherTone(dark, 0.50f);
+                if (icons != null && icons.Length > 0) return icons[0];
             }
             catch (Exception) { }
+            return null;
+        }
+
+        private static Vector4 SpriteUvRect(Sprite sprite)
+        {
+            try
+            {
+                var uvs = sprite.uv;
+                if (uvs != null && uvs.Length > 0)
+                {
+                    float u0 = 1f, v0 = 1f, u1 = 0f, v1 = 0f;
+                    for (int i = 0; i < uvs.Length; i++)
+                    {
+                        u0 = Mathf.Min(u0, uvs[i].x);
+                        v0 = Mathf.Min(v0, uvs[i].y);
+                        u1 = Mathf.Max(u1, uvs[i].x);
+                        v1 = Mathf.Max(v1, uvs[i].y);
+                    }
+                    if (u1 > u0 && v1 > v0) return new Vector4(u0, v0, u1, v1);
+                }
+            }
+            catch (Exception) { }
+            Texture tex = sprite.texture;
+            Rect tr = sprite.textureRect;
+            float tw = tex != null && tex.width > 0 ? tex.width : 1f;
+            float th = tex != null && tex.height > 0 ? tex.height : 1f;
+            return new Vector4(tr.x / tw, tr.y / th, tr.xMax / tw, tr.yMax / th);
         }
 
         private static Color LiftFeatherTone(Color c, float minLuma)
@@ -2120,24 +2136,41 @@ namespace SupplyBarrels
             return c;
         }
 
-        private static Texture2D BuildFeatherTexture(Color shaft, Color vane, Color tip)
+        private static Texture2D BuildFallbackFeatherTexture()
         {
-            const int w = 64, h = 128;
-            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { name = "sb_feather_albedo", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
-            var px = new Color[w * h];
-            for (int y = 0; y < h; y++)
+            const int size = 128;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
             {
-                float v = y / (float)(h - 1);
-                Color along = Color.Lerp(shaft, Color.Lerp(vane, tip, Mathf.SmoothStep(0.35f, 1f, v)), v * 0.85f);
-                for (int x = 0; x < w; x++)
+                name = "sb_feather_fallback",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            var px = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                float v = y / (float)(size - 1);
+                for (int x = 0; x < size; x++)
                 {
-                    float u = x / (float)(w - 1);
-                    float dist = Mathf.Abs(u - 0.5f) * 2f;
-                    Color c = dist < 0.16f ? Color.Lerp(shaft, along, dist / 0.16f) : along;
-                    float barb = 0.92f + 0.08f * Mathf.Sin((v * 46f + dist * 9f) * Mathf.PI);
-                    c = ScaleRgb(c, barb);
-                    c.a = 1f;
-                    px[y * w + x] = c;
+                    float u = x / (float)(size - 1);
+                    float cx = (u - 0.5f) * 2f;
+                    float vane = 0.18f + 0.72f * Mathf.Sin(Mathf.Clamp01(v) * Mathf.PI);
+                    float notch = 0f;
+                    if (v > 0.42f && v < 0.52f) notch = 0.10f * Mathf.Sin((v - 0.42f) / 0.10f * Mathf.PI);
+                    if (v > 0.68f && v < 0.78f) notch = 0.08f * Mathf.Sin((v - 0.68f) / 0.10f * Mathf.PI);
+                    float edge = vane - notch;
+                    float d = Mathf.Abs(cx);
+                    Color c = Color.clear;
+                    if (d <= edge && v > 0.04f && v < 0.98f)
+                    {
+                        float tip = Mathf.SmoothStep(0.55f, 1f, v);
+                        Color body = Color.Lerp(new Color(0.93f, 0.89f, 0.80f, 1f), new Color(0.62f, 0.58f, 0.52f, 1f), tip * 0.55f);
+                        float barb = 0.90f + 0.10f * Mathf.Sin((v * 28f + cx * 10f) * Mathf.PI);
+                        c = ScaleRgb(body, barb);
+                        if (d < 0.045f) c = Color.Lerp(c, new Color(0.78f, 0.72f, 0.60f, 1f), 0.65f);
+                        float fade = Mathf.Clamp01((edge - d) / 0.06f);
+                        c.a = fade;
+                    }
+                    px[y * size + x] = c;
                 }
             }
             tex.SetPixels(px);
@@ -2145,93 +2178,68 @@ namespace SupplyBarrels
             return tex;
         }
 
-        private static Mesh FeatherMesh()
+        private static Mesh FeatherMesh(GameObject itemPrefab)
         {
             if (_featherMesh != null) return _featherMesh;
-            const int segs = 12;
-            const float length = 0.132f;
-            var v = new List<Vector3>();
-            var n = new List<Vector3>();
-            var uv = new List<Vector2>();
-            var t = new List<int>();
-            float HalfWidth(float s)
+            ResolveFeatherTexture(itemPrefab);
+            const int along = 8;
+            const int across = 4;
+            const float length = 0.24f;
+            float width = length * _featherAspect;
+            var verts = new List<Vector3>();
+            var norms = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            void AddSide(bool front)
             {
-                if (s < 0.10f) return Mathf.Lerp(0.0032f, 0.008f, s / 0.10f);
-                float u = (s - 0.10f) / 0.90f;
-                float rise = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u / 0.34f));
-                float taper = 1f - Mathf.SmoothStep(0.48f, 1f, u);
-                return Mathf.Lerp(0.008f, 0.026f, rise) * Mathf.Max(0.06f, taper);
-            }
-            int Station(float s, float sideSign)
-            {
-                int start = v.Count;
-                float z = (s - 0.5f) * length;
-                float arch = 0.014f * Mathf.Sin(s * Mathf.PI);
-                float bend = 0.010f * Mathf.Sin(s * Mathf.PI) * sideSign;
-                float hw = HalfWidth(s);
-                float thick = 0.0075f + 0.0035f * (1f - s);
-                float[] xs = { -hw, -hw * 0.45f, 0f, hw * 0.45f, hw };
-                for (int k = 0; k < xs.Length; k++)
+                int baseIndex = verts.Count;
+                for (int i = 0; i <= along; i++)
                 {
-                    float x = xs[k] + bend;
-                    float yTop = arch + (k == 2 ? 0.0042f : 0.0012f * (1f - Mathf.Abs(xs[k]) / Mathf.Max(hw, 0.0001f)));
-                    v.Add(new Vector3(x, yTop, z));
-                    n.Add(Vector3.up);
-                    uv.Add(new Vector2(k / 4f, s));
-                }
-                for (int k = 0; k < xs.Length; k++)
-                {
-                    float x = xs[k] + bend;
-                    float yBot = arch - thick;
-                    v.Add(new Vector3(x, yBot, z));
-                    n.Add(Vector3.down);
-                    uv.Add(new Vector2(k / 4f, s));
-                }
-                return start;
-            }
-            int prev = -1;
-            for (int i = 0; i <= segs; i++)
-            {
-                float s = i / (float)segs;
-                int cur = Station(s, 1f);
-                if (prev >= 0)
-                {
-                    for (int k = 0; k < 4; k++)
+                    float s = i / (float)along;
+                    float z = (s - 0.5f) * length;
+                    float arch = 0.022f * Mathf.Sin(s * Mathf.PI);
+                    for (int k = 0; k <= across; k++)
                     {
-                        int a = prev + k, b = prev + k + 1, c = cur + k, d = cur + k + 1;
-                        // Clockwise when viewed from above, matching the marble cubes that already render.
-                        t.Add(a); t.Add(d); t.Add(b);
-                        t.Add(a); t.Add(c); t.Add(d);
-                        int ab = prev + 5 + k, bb = prev + 5 + k + 1, cb = cur + 5 + k, db = cur + 5 + k + 1;
-                        // Reverse winding so the underside is visible from below.
-                        t.Add(ab); t.Add(bb); t.Add(db);
-                        t.Add(ab); t.Add(db); t.Add(cb);
+                        float u = k / (float)across;
+                        float x = (u - 0.5f) * width;
+                        float y = arch + (front ? 0.0015f : -0.0015f);
+                        verts.Add(new Vector3(x, y, z));
+                        norms.Add(front ? Vector3.up : Vector3.down);
+                        float uu = Mathf.Lerp(_featherUv.x, _featherUv.z, u);
+                        float vv = Mathf.Lerp(_featherUv.y, _featherUv.w, s);
+                        uvs.Add(new Vector2(uu, vv));
                     }
-                    // Side walls so the plume has thickness from every angle.
-                    int[] edge = { 0, 4 };
-                    foreach (int e in edge)
+                }
+                int stride = across + 1;
+                for (int i = 0; i < along; i++)
+                {
+                    for (int k = 0; k < across; k++)
                     {
-                        int top0 = prev + e, top1 = cur + e, bot0 = prev + 5 + e, bot1 = cur + 5 + e;
-                        if (e == 0)
+                        int a = baseIndex + i * stride + k;
+                        int b = a + 1;
+                        int c = a + stride;
+                        int d = c + 1;
+                        if (front)
                         {
-                            t.Add(top0); t.Add(bot0); t.Add(top1);
-                            t.Add(top1); t.Add(bot0); t.Add(bot1);
+                            // Clockwise from above.
+                            tris.Add(a); tris.Add(d); tris.Add(b);
+                            tris.Add(a); tris.Add(c); tris.Add(d);
                         }
                         else
                         {
-                            t.Add(top0); t.Add(top1); t.Add(bot0);
-                            t.Add(top1); t.Add(bot1); t.Add(bot0);
+                            tris.Add(a); tris.Add(b); tris.Add(d);
+                            tris.Add(a); tris.Add(d); tris.Add(c);
                         }
                     }
                 }
-                prev = cur;
             }
-            var mesh = new Mesh { name = "sb_feather" };
-            mesh.SetVertices(v);
-            mesh.SetNormals(n);
-            mesh.SetUVs(0, uv);
-            mesh.SetTriangles(t, 0);
-            mesh.RecalculateNormals();
+            AddSide(true);
+            AddSide(false);
+            var mesh = new Mesh { name = "sb_feather_card" };
+            mesh.SetVertices(verts);
+            mesh.SetNormals(norms);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
             mesh.RecalculateBounds();
             _featherMesh = mesh;
             return mesh;
@@ -3213,7 +3221,7 @@ namespace SupplyBarrels
             if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
         }
 
-        /// <summary>Keep feather plumes sitting on top of the pale bed and near the rim, never buried under it.</summary>
+        /// <summary>Keep feather cards sitting on the pale bed in staggered layers, never buried under it.</summary>
         private static void SeatFeathersAboveBed(GameObject fill, Matrix4x4 invRoot, Vector3 center, float bedR, float domeH, float bedEdgeY, float rimY)
         {
             foreach (Transform child in fill.transform)
@@ -3226,7 +3234,7 @@ namespace SupplyBarrels
                 float surface = bedEdgeY + domeH * (1f - q) + RiceBump(x, z, bedR, domeH);
                 float dy = 0f;
                 if (m.MinY < surface - 0.004f) dy = (surface - 0.002f) - m.MinY;
-                if (m.MaxY + dy < rimY + 0.012f) dy += (rimY + 0.012f) - (m.MaxY + dy);
+                if (m.MaxY + dy > rimY + 0.08f) dy = (rimY + 0.08f) - m.MaxY;
                 if (Mathf.Abs(dy) > 0.001f)
                     child.localPosition += new Vector3(0f, dy, 0f);
             }

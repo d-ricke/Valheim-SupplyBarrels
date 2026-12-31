@@ -11,7 +11,7 @@ Diagnostic follow-up for Valheim 1.0.32. Prefab names are unchanged. Barrel fill
 - Asksvin and Moose hide stacks no longer warn twice that `rug_asksvin` / `rug_moose` have no visible mesh. That expected fallback to the item mesh is logged at Debug, and a rug that already failed the visible-mesh check is not retried on the second registration pass.
 - The Wood Holder Blackwood unreadable-mesh fallback is logged at Debug. Size still uses renderer bounds when the mesh cannot be read.
 - Alpha-cutout fills keep each item's native clipping shader. Swapping Feathers, Tomato, Dandelion, Carrot or Turnip onto `Custom/Piece` or `Standard` turns the punched cards into solid dark squares. Rice and Potato stay on the static opaque path with no wind sway and no close-up camera fade.
-- The Feathers barrel no longer uses the vanilla drop mesh, which reads as dark crumpled fabric. Each plume is a slightly curved 3D feather coloured from the Feathers inventory icon, with outward triangle winding and the same lit opaque Custom/Piece setup as rice grains and marble chunks, packed above a pale feather bed with warm-grey shadow speckles.
+- The Feathers barrel no longer uses the vanilla drop mesh or the skinny opaque plume strips. Each feather is a broad arched double-sided card textured from the Feathers inventory icon on a lit alpha-cutout material, layered densely across the barrel mouth above the pale feather bed.
 - Carrot greens are scaled down on their own `carrot_blast` meshes and the orange roots face out, so the barrel reads as carrots rather than a bush of giant leaves. Whole-carrot scale still respects the 0.50 natural-size floor.
 - The Turnip speckled bed is a muted shaded gold-brown instead of stark snow-white.
 - Black Marble chunks spread out toward the inner staves like Stone and Flint, and the bed is darkened to match the marble instead of leaving a bright grey ring.
@@ -27,7 +27,7 @@ Diagnostic follow-up for Valheim 1.0.32. Prefab names are unchanged. Barrel fill
 - Black Marble cubes render with outward faces, drop sparkle particles are stripped, and the bed stays dark charcoal instead of sampling the white sparkle texture.
 - Oats are exempt from the 0.50 shrink floor. The fill is a dense rice-style mound of tiny grains about 13% of the previous oat size, nestled flush into the existing oat bed with no air gap.
 - Yggdrasil Sap liquid surfaces use a vivid luminous Mistlands green matching the Sap icon, instead of the old reddish-amber tint.
-- Corn keeps its cob shape and material, but the barrel now stacks more cobs and raises the mound so the pile domes up to and slightly above the rim like Garlic and Blueberries.
+- Corn keeps the earlier cob orientation, scale and placement, with yellow kernels facing up. A few more ears are stacked on top of that same mound.
 - Tar and the other classic barrel supplies stay allowed in a Supply Barrel even if a mod such as Tar Coating retags them as a tool, utility item or weapon. Tar still fills as dark glossy lumps rather than a liquid surface.
 - Wood Holders fill the cradle across the full interior width. Logs sit snug against the inner faces of the side posts without clipping, and a full holder stacks up toward the top of the posts.
 

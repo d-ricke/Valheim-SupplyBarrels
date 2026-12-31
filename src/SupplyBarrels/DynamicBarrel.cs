@@ -521,8 +521,6 @@ namespace SupplyBarrels
                 // Rice and oats already sit flush on their grain beds.
                 if (!sheaf && !string.Equals(key, "rice", StringComparison.OrdinalIgnoreCase) && !Visuals.IsOatItem(key))
                     Visuals.RaiseMoundAboveRim(gameObject, _fill);
-                if (Visuals.IsCornItem(key))
-                    Visuals.RaiseCornMound(gameObject, _fill);
                 Visuals.ClampFillToBarrel(gameObject, _fill);
                 if (!sheaf) Visuals.SeatFillBed(gameObject, _fill, key);
             }
