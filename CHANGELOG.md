@@ -27,6 +27,7 @@ Diagnostic follow-up for Valheim 1.0.32. Prefab names are unchanged. Barrel fill
 - Black Marble cubes render with outward faces, drop sparkle particles are stripped, and the bed stays dark charcoal instead of sampling the white sparkle texture.
 - Oats are exempt from the 0.50 shrink floor. The fill is a dense rice-style mound of tiny grains about 13% of the previous oat size, nestled flush into the existing oat bed with no air gap.
 - Yggdrasil Sap liquid surfaces use a vivid luminous Mistlands green matching the Sap icon, instead of the old reddish-amber tint.
+- Corn keeps its cob shape and material, but the barrel now stacks more cobs and raises the mound so the pile domes up to and slightly above the rim like Garlic and Blueberries.
 
 ## 0.0.31
 

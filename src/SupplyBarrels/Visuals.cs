@@ -64,6 +64,8 @@ namespace SupplyBarrels
                         bool grainBed = string.Equals(rt.Def.Item, "rice", StringComparison.OrdinalIgnoreCase) || IsOatItem(rt.Def.Item);
                         if (!liquid && !grainBed)
                             RaiseMoundAboveRim(barrel, fill.gameObject);
+                        if (!liquid && IsCornItem(rt.Def.Item))
+                            RaiseCornMound(barrel, fill.gameObject);
                         if (!liquid) ClampFillToBarrel(barrel, fill.gameObject);
                         if (!liquid) SeatFillBed(barrel, fill.gameObject, rt.Def.Item);
                     }
@@ -822,6 +824,12 @@ namespace SupplyBarrels
             float rMid = Mathf.Clamp(rOuter * 0.58f, rimRadius * 0.28f, rOuter * 0.72f);
             int outerN = halfExt < rimRadius * 0.16f ? 12 : 10;
             int midN = halfExt < rimRadius * 0.16f ? 8 : 7;
+            bool corn = IsCornItem(itemName);
+            if (corn)
+            {
+                outerN = 16;
+                midN = 12;
+            }
 
             var slots = new List<Slot>();
             var lifts = new List<float>();
@@ -836,6 +844,7 @@ namespace SupplyBarrels
                     float tilt = (Hash01(k, salt + 3) - 0.5f) * 18f;
                     float q = Mathf.Clamp01(rr / Mathf.Max(rOuter, 0.01f));
                     float h = lift + dome * (1f - q * q) + (Hash01(k, salt + 4) - 0.5f) * 0.012f;
+                    if (corn) h += 0.028f;
                     slots.Add(new Slot(rr * Mathf.Cos(ang) / rimRadius, rr * Mathf.Sin(ang) / rimRadius, layer, yaw, tilt));
                     lifts.Add(h);
                 }
@@ -859,9 +868,22 @@ namespace SupplyBarrels
                 float rr = 0.038f + Hash01(k, 81) * 0.055f;
                 float yaw = Hash01(k, 82) * 360f;
                 float tilt = (Hash01(k, 83) - 0.5f) * 16f;
-                float h = 0.040f + Hash01(k, 84) * 0.018f;
+                float h = (corn ? 0.068f : 0.040f) + Hash01(k, 84) * 0.018f;
                 slots.Add(new Slot(rr * Mathf.Cos(ang) / rimRadius, rr * Mathf.Sin(ang) / rimRadius, 1, yaw, tilt));
                 lifts.Add(h);
+            }
+            if (corn)
+            {
+                for (int k = 0; k < 8; k++)
+                {
+                    float ang = (k * 45f + 8f + (Hash01(k, 86) - 0.5f) * 18f) * Mathf.Deg2Rad;
+                    float rr = 0.070f + Hash01(k, 87) * 0.055f;
+                    float yaw = Hash01(k, 88) * 360f;
+                    float tilt = (Hash01(k, 89) - 0.5f) * 14f;
+                    float h = 0.086f + Hash01(k, 90) * 0.016f;
+                    slots.Add(new Slot(rr * Mathf.Cos(ang) / rimRadius, rr * Mathf.Sin(ang) / rimRadius, 1, yaw, tilt));
+                    lifts.Add(h);
+                }
             }
             ringLift = lifts.ToArray();
             return slots.ToArray();
@@ -954,7 +976,7 @@ namespace SupplyBarrels
             float extPull = large ? 0.70f : ((flint || marble) ? 0.34f : 0.90f);
             float minOuter = large ? 0.36f : ((flint || marble) ? 0.76f : 0.48f);
             float rOuter = Mathf.Clamp(limit - halfExt * extPull, rimRadius * minOuter, limit - 0.008f);
-            float domeH = IsLumpItem(itemName) ? 0.062f : (berry ? 0.054f : 0.050f);
+            float domeH = IsLumpItem(itemName) ? 0.062f : (berry ? 0.054f : (IsCornItem(itemName) ? 0.078f : 0.050f));
 
             // Area packing: N = openingArea / (itemFootprintArea * packingFactor).
             // packingFactor is spacing^2, so berries at 0.72-0.80 of diameter overlap cheek-to-cheek
@@ -968,6 +990,11 @@ namespace SupplyBarrels
             // Tiny natural drops (berries, seeds) can still pack densely; larger natural items
             // land at a lower count from the same area formula.
             int maxN = halfExt < rimRadius * 0.055f ? 210 : (berry || halfExt < rimRadius * 0.10f ? 160 : 120);
+            if (IsCornItem(itemName))
+            {
+                minN = Mathf.Max(minN, 18);
+                maxN = Mathf.Max(maxN, 36);
+            }
             n = Mathf.Clamp(n, minN, maxN);
 
             float goldenAngle = 137.507764f * Mathf.Deg2Rad;
@@ -1014,6 +1041,7 @@ namespace SupplyBarrels
             if (IsNailItem(itemName)) return 0.62f;
             if (IsFeatherItem(itemName)) return 0.64f;
             if (IsTurnipItem(itemName) || IsOnionItem(itemName)) return 0.86f;
+            if (IsCornItem(itemName)) return 0.72f;
             if (IsLargeProduceItem(itemName)) return 0.90f;
             return 0.90f;
         }
@@ -1120,6 +1148,13 @@ namespace SupplyBarrels
                 || ItemIs(itemName, "pepper", "$item_pepper")
                 || ItemIs(itemName, "GreydwarfEye", "$item_greydwarfeye")
                 || IsLargeProduceItem(itemName);
+        }
+
+        internal static bool IsCornItem(string itemName)
+        {
+            if (string.IsNullOrEmpty(itemName)) return false;
+            if (NameHas(itemName, "acorn") || NameHas(itemName, "popcorn") || NameHas(itemName, "seed")) return false;
+            return ItemIs(itemName, "corn", "$item_corn") || HasNameToken(itemName, "corn");
         }
 
         private static bool IsCarrotItem(string itemName) =>
@@ -1371,6 +1406,35 @@ namespace SupplyBarrels
             if (top + dy < rimY + 0.10f) dy = rimY + 0.10f - top;
             fill.transform.localPosition += new Vector3(0f, dy, 0f);
             Plugin.Log?.LogInfo($"SupplyBarrels: {barrel.name} mound raised {dy:0.###} m: top {top + dy:0.###}, outer top {(outerTop > float.MinValue ? outerTop + dy : top + dy):0.###}, bottom {bottom + dy:0.###}.");
+        }
+
+        /// <summary>Corn cobs lie flatter than garlic or berries, so lift the pile until it domes slightly above the rim.</summary>
+        internal static void RaiseCornMound(GameObject barrel, GameObject fill)
+        {
+            if (barrel == null || fill == null) return;
+            var toLocal = barrel.transform.worldToLocalMatrix;
+            float rimY = UniformBarrel.Height;
+            float top = float.MinValue, outerTop = float.MinValue;
+            foreach (var r in fill.GetComponentsInChildren<Renderer>(false))
+            {
+                if (r == null || !r.enabled) continue;
+                if (IsFillBedRenderer(r.transform, fill.transform)) continue;
+                Bounds wb;
+                if (r is SkinnedMeshRenderer smr) wb = smr.bounds;
+                else { var mf = r.GetComponent<MeshFilter>(); if (mf == null || mf.sharedMesh == null) continue; wb = TransformBounds(mf.sharedMesh.bounds, r.transform.localToWorldMatrix); }
+                Bounds b = TransformBounds(wb, toLocal);
+                top = Mathf.Max(top, b.max.y);
+                float d = new Vector2(b.center.x, b.center.z).magnitude;
+                if (d > UniformBarrel.InnerRadius * 0.40f) outerTop = Mathf.Max(outerTop, b.max.y);
+            }
+            if (top == float.MinValue) return;
+            float wantTop = rimY + 0.11f;
+            float wantOuter = rimY + 0.045f;
+            float dy = wantTop - top;
+            if (outerTop > float.MinValue) dy = Mathf.Max(dy, wantOuter - outerTop);
+            if (top + dy > rimY + 0.15f) dy = rimY + 0.15f - top;
+            if (dy > 0.001f) fill.transform.localPosition += new Vector3(0f, dy, 0f);
+            Plugin.Log?.LogInfo($"SupplyBarrels: {barrel.name} corn mound raised {dy:0.###} m: top {top + dy:0.###}.");
         }
 
         /// <summary>
