@@ -504,6 +504,8 @@ namespace SupplyBarrels
                 bool liquid = Visuals.IsLiquidFillItem(key);
                 if (string.Equals(key, "rice", StringComparison.OrdinalIgnoreCase))
                     Visuals.AddRiceFill(gameObject, itemPrefab, scale, true);
+                else if (Visuals.IsOatItem(key))
+                    Visuals.AddOatFill(gameObject, itemPrefab, scale, true);
                 else if (sheaf)
                     Visuals.AddSheafFill(gameObject, itemPrefab, scale, key);
                 else
@@ -513,7 +515,8 @@ namespace SupplyBarrels
                 _fill = t.gameObject;
                 if (liquid || _fill.transform.Find("sb_liquid_surface") != null) return;
                 // Upright barley/flax sheaves set their own height (tops ~0.10-0.14 m above the rim).
-                if (!sheaf && !string.Equals(key, "rice", StringComparison.OrdinalIgnoreCase))
+                // Rice and oats already sit flush on their grain beds.
+                if (!sheaf && !string.Equals(key, "rice", StringComparison.OrdinalIgnoreCase) && !Visuals.IsOatItem(key))
                     Visuals.RaiseMoundAboveRim(gameObject, _fill);
                 Visuals.ClampFillToBarrel(gameObject, _fill);
                 if (!sheaf) Visuals.SeatFillBed(gameObject, _fill, key);

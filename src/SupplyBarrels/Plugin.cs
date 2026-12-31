@@ -1061,6 +1061,8 @@ namespace SupplyBarrels
                 {
                     if (string.Equals(def.Item, "rice", StringComparison.OrdinalIgnoreCase))
                         Visuals.AddRiceFill(clone, itemPrefab, VisualScale.Value, openTop);
+                    else if (Visuals.IsOatItem(def.Item))
+                        Visuals.AddOatFill(clone, itemPrefab, VisualScale.Value, openTop);
                     else
                     {
                         Visuals.AddItemPile(clone, itemPrefab, VisualScale.Value, openTop, def.Item);

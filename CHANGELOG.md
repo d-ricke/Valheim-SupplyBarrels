@@ -11,7 +11,7 @@ Diagnostic follow-up for Valheim 1.0.32. Prefab names are unchanged. Barrel fill
 - Asksvin and Moose hide stacks no longer warn twice that `rug_asksvin` / `rug_moose` have no visible mesh. That expected fallback to the item mesh is logged at Debug, and a rug that already failed the visible-mesh check is not retried on the second registration pass.
 - The Wood Holder Blackwood unreadable-mesh fallback is logged at Debug. Size still uses renderer bounds when the mesh cannot be read.
 - Alpha-cutout fills keep each item's native clipping shader. Swapping Feathers, Tomato, Dandelion, Carrot or Turnip onto `Custom/Piece` or `Standard` turns the punched cards into solid dark squares. Rice and Potato stay on the static opaque path with no wind sway and no close-up camera fade.
-- The Feathers barrel is readable again: native alpha-cutout feather cards clip cleanly, sit near the rim, and rest on a pale opaque feather-coloured bed instead of a pitch-black interior of dark square cards.
+- The Feathers barrel no longer uses the vanilla drop mesh, which reads as dark crumpled fabric. Each plume is a slightly curved 3D feather coloured from the Feathers inventory icon, lit on an opaque shader, and packed on a pale feather bed with warm-grey shadow speckles.
 - Carrot greens are scaled down on their own `carrot_blast` meshes and the orange roots face out, so the barrel reads as carrots rather than a bush of giant leaves. Whole-carrot scale still respects the 0.50 natural-size floor.
 - The Turnip speckled bed is a muted shaded gold-brown instead of stark snow-white.
 - Black Marble chunks spread out toward the inner staves like Stone and Flint, and the bed is darkened to match the marble instead of leaving a bright grey ring.
@@ -25,7 +25,7 @@ Diagnostic follow-up for Valheim 1.0.32. Prefab names are unchanged. Barrel fill
 - Item fills keep their native emissive and alpha-cutout shaders. Greydwarf Eyes and Thistle keep their glow, and Tomato, Dandelion, Carrot, Turnip and Feather cards clip cleanly again. Only opaque wind/fade crop meshes such as Potato and Rice are rewritten onto a static shader. Fill beds stay on an opaque static shader so they never inherit item cutout or emission.
 - Water uses a player-safe alpha-blended shader with white vertex colours so the barrel interior shows through.
 - Black Marble cubes render with outward faces, drop sparkle particles are stripped, and the bed stays dark charcoal instead of sampling the white sparkle texture.
-- Oats split into smaller grains, sit at the 0.50 scale floor, and pack more densely.
+- Oats are exempt from the 0.50 shrink floor. The fill is a dense rice-style mound of tiny grains about 13% of the previous oat size, nestled flush into the existing oat bed with no air gap.
 
 ## 0.0.31
 
