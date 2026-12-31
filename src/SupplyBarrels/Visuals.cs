@@ -2010,16 +2010,46 @@ namespace SupplyBarrels
             Color shaft, vane, tip;
             SampleFeatherPalette(itemPrefab, out shaft, out vane, out tip);
             _featherTex = BuildFeatherTexture(shaft, vane, tip);
-            Material m = MaterialUtil.NewPieceMaterial(null, "sb_feather");
-            MaterialUtil.SetIf2D(m, "_MainTex", _featherTex);
+            // Use the same lit opaque Custom/Piece path as rice grains and marble chunks.
+            Material src = FindOpaquePieceSource();
+            Material m = src != null ? new Material(src) : MaterialUtil.NewPieceMaterial(null, "sb_feather");
+            m.name = "sb_feather";
+            Texture albedo = _featherTex != null ? (Texture)_featherTex : Texture2D.whiteTexture;
+            MaterialUtil.SetIf2D(m, "_MainTex", albedo);
+            if (m.HasProperty("_DiffuseTex")) m.SetTexture("_DiffuseTex", albedo);
             MaterialUtil.FinishOpaque(m);
-            if (m.HasProperty("_Color")) m.SetColor("_Color", Color.white);
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
-            if (m.HasProperty("_Cull")) m.SetFloat("_Cull", 0f);
+            Color cream = new Color(0.93f, 0.89f, 0.80f, 1f);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", cream);
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", cream);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
-            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.16f);
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.18f);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.18f);
+            m.renderQueue = (int)RenderQueue.Geometry;
             _featherMat = m;
             return m;
+        }
+
+        private static Material FindOpaquePieceSource()
+        {
+            try
+            {
+                var rice = Plugin.FindItemPrefab("rice");
+                if (rice != null)
+                    foreach (var r in rice.GetComponentsInChildren<MeshRenderer>(true))
+                        if (r != null && r.sharedMaterial != null && r.sharedMaterial.shader != null
+                            && r.sharedMaterial.shader.name == "Custom/Piece")
+                            return r.sharedMaterial;
+            }
+            catch (Exception) { }
+            try
+            {
+                var marble = Plugin.FindItemPrefab("BlackMarble");
+                if (marble != null)
+                    foreach (var r in marble.GetComponentsInChildren<MeshRenderer>(true))
+                        if (r != null && r.sharedMaterial != null) return r.sharedMaterial;
+            }
+            catch (Exception) { }
+            return null;
         }
 
         private static void SampleFeatherPalette(GameObject itemPrefab, out Color shaft, out Color vane, out Color tip)
@@ -2111,7 +2141,7 @@ namespace SupplyBarrels
                 }
             }
             tex.SetPixels(px);
-            tex.Apply(false, true);
+            tex.Apply(false, false);
             return tex;
         }
 
@@ -2139,7 +2169,7 @@ namespace SupplyBarrels
                 float arch = 0.014f * Mathf.Sin(s * Mathf.PI);
                 float bend = 0.010f * Mathf.Sin(s * Mathf.PI) * sideSign;
                 float hw = HalfWidth(s);
-                float thick = 0.0024f + 0.0016f * (1f - s);
+                float thick = 0.0075f + 0.0035f * (1f - s);
                 float[] xs = { -hw, -hw * 0.45f, 0f, hw * 0.45f, hw };
                 for (int k = 0; k < xs.Length; k++)
                 {
@@ -2169,11 +2199,13 @@ namespace SupplyBarrels
                     for (int k = 0; k < 4; k++)
                     {
                         int a = prev + k, b = prev + k + 1, c = cur + k, d = cur + k + 1;
-                        t.Add(a); t.Add(c); t.Add(b);
-                        t.Add(b); t.Add(c); t.Add(d);
+                        // Clockwise when viewed from above, matching the marble cubes that already render.
+                        t.Add(a); t.Add(d); t.Add(b);
+                        t.Add(a); t.Add(c); t.Add(d);
                         int ab = prev + 5 + k, bb = prev + 5 + k + 1, cb = cur + 5 + k, db = cur + 5 + k + 1;
-                        t.Add(ab); t.Add(bb); t.Add(cb);
-                        t.Add(bb); t.Add(db); t.Add(cb);
+                        // Reverse winding so the underside is visible from below.
+                        t.Add(ab); t.Add(bb); t.Add(db);
+                        t.Add(ab); t.Add(db); t.Add(cb);
                     }
                     // Side walls so the plume has thickness from every angle.
                     int[] edge = { 0, 4 };
@@ -3054,6 +3086,7 @@ namespace SupplyBarrels
                 bed.transform.localPosition = new Vector3(center.x, bedEdgeY - holderLift, center.z);
 
                 if (IsBerryItem(itemName)) NestleBerriesIntoBed(fill, invRoot, center, bedR, domeH, bedEdgeY);
+                if (IsFeatherItem(itemName)) SeatFeathersAboveBed(fill, invRoot, center, bedR, domeH, bedEdgeY, rimY);
                 Plugin.Log?.LogInfo($"SupplyBarrels: {barrel.name} fill bed ({itemName}): radius {bedR:0.###}, dome {domeH:0.###}, edge {bedEdgeY:0.###}, items {items.Count}.");
             }
             catch (Exception e)
@@ -3178,6 +3211,25 @@ namespace SupplyBarrels
             if (parent == null) return;
             var old = parent.Find(name);
             if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
+        }
+
+        /// <summary>Keep feather plumes sitting on top of the pale bed and near the rim, never buried under it.</summary>
+        private static void SeatFeathersAboveBed(GameObject fill, Matrix4x4 invRoot, Vector3 center, float bedR, float domeH, float bedEdgeY, float rimY)
+        {
+            foreach (Transform child in fill.transform)
+            {
+                if (child == null || child.name != "sb_item_visual") continue;
+                if (!TryMeasureItemMesh(child.gameObject, invRoot, out var m)) continue;
+                float x = m.Bounds.center.x - center.x;
+                float z = m.Bounds.center.z - center.z;
+                float q = Mathf.Clamp01((x * x + z * z) / Mathf.Max(bedR * bedR, 0.0001f));
+                float surface = bedEdgeY + domeH * (1f - q) + RiceBump(x, z, bedR, domeH);
+                float dy = 0f;
+                if (m.MinY < surface - 0.004f) dy = (surface - 0.002f) - m.MinY;
+                if (m.MaxY + dy < rimY + 0.012f) dy += (rimY + 0.012f) - (m.MaxY + dy);
+                if (Mathf.Abs(dy) > 0.001f)
+                    child.localPosition += new Vector3(0f, dy, 0f);
+            }
         }
 
         /// <summary>Drop any berry that still floats above the bumpy bed so it nestles into the surface.</summary>
