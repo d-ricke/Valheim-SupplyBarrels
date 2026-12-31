@@ -1973,6 +1973,9 @@ namespace SupplyBarrels
             bool emissive = MaterialIsEmissive(mat);
             bool windOrFade = NeedsWindOrFadeQuiet(mat);
             if (!cutout && !emissive && !windOrFade) return mat;
+            // Native cutout / emission shaders stay in place even when they also carry wind or fade.
+            // Custom/Piece and Standard cutout swaps turn Feathers, Tomato, Dandelion, Carrot and
+            // Turnip cards into solid squares, and they strip Greydwarf Eye / Thistle glow.
             if ((cutout || emissive) && !windOrFade) return mat;
 
             int id = mat.GetInstanceID();
@@ -2092,7 +2095,7 @@ namespace SupplyBarrels
         {
             if (mat == null) return false;
             if (mat.IsKeywordEnabled("_ALPHATEST_ON")) return true;
-            if (mat.name != null && mat.name.IndexOf("Dandelion", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (MaterialNameLooksCutout(mat.name)) return true;
             if (mat.renderQueue >= 2400 && mat.renderQueue < 3000) return true;
             try
             {
@@ -2113,6 +2116,12 @@ namespace SupplyBarrels
             // Opaque Potato / Rice albedos stay on the static Custom/Piece path.
             if (vegetation && !opaqueAlbedo) return true;
             return false;
+        }
+
+        private static bool MaterialNameLooksCutout(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            return ContainsAny(name, "feather", "dandelion", "thistle", "tomato", "carrot", "turnip", "leaf", "greens");
         }
 
         private static bool TextureIsReadableOrSampled(Texture tex)
@@ -2878,10 +2887,20 @@ namespace SupplyBarrels
 
             Material src = FindFillBedShaderSource(fill);
             Texture2D tex = FillBedTexture(fill, itemName);
-            Material m;
-            if (src != null) m = new Material(src);
-            else m = new Material(Shader.Find("Standard") ?? Shader.Find("Diffuse"));
+            // Beds are opaque discs. Never clone a cutout, emissive or vegetation item shader
+            // onto them: Feathers Standard _ALPHATEST_ON and Custom/Vegetation would punch or
+            // fade the speckled graphic, and a Custom/Piece cutout swap is not needed here.
+            Shader bedShader = Shader.Find("Custom/Piece") ?? Shader.Find("Standard") ?? Shader.Find("Diffuse");
+            Material m = bedShader != null ? new Material(bedShader)
+                : (src != null ? new Material(src) : new Material(Shader.Find("Diffuse")));
             m.name = "sb_fill_bed_" + key;
+            if (m.HasProperty("_Mode")) m.SetFloat("_Mode", 0f);
+            m.SetOverrideTag("RenderType", "Opaque");
+            m.DisableKeyword("_ALPHATEST_ON");
+            m.DisableKeyword("_ALPHABLEND_ON");
+            m.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            if (m.HasProperty("_Cutoff")) m.SetFloat("_Cutoff", 0f);
+            m.renderQueue = (int)RenderQueue.Geometry;
 
             foreach (var prop in new[] { "_MainTex", "_DiffuseTex", "_BaseMap" })
                 if (m.HasProperty(prop)) m.SetTexture(prop, tex != null ? (Texture)tex : Texture2D.whiteTexture);
@@ -2903,10 +2922,7 @@ namespace SupplyBarrels
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metal ? 0.22f : 0f);
             if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", metal ? 0.28f : 0.18f);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", metal ? 0.28f : 0.18f);
-            // Potato / rice / turnip sources can carry Custom/Vegetation or Custom/Grass.
-            // Swap those for a static lit shader so the bed never eclipses or sways.
-            Material sanitized = SanitizeBarrelMaterial(m);
-            if (sanitized != null) m = sanitized;
+            DisableWindAndFade(m);
             if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", tex != null ? (Texture)tex : Texture2D.whiteTexture);
             if (m.HasProperty("_Color")) m.SetColor("_Color", lit);
             FillBedMats[key] = m;
