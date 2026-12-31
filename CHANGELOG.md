@@ -23,7 +23,7 @@ Diagnostic follow-up for Valheim 1.0.32. Prefab names are unchanged. Barrel fill
 - Oats shrink toward the 0.50 floor and pack more densely on the existing oat bed.
 - Fill beds keep the same speckled graphic, but the palette is now the item's 1 or 2 dominant visible colours. Two-colour items such as Turnips, Carrots and Dandelions use both hues, shaded down. Single-colour items pair the main colour with a much darker shadow of itself.
 - Item fills keep their native emissive and alpha-cutout shaders. Greydwarf Eyes and Thistle keep their glow, and Tomato, Dandelion, Carrot, Turnip and Feather cards clip cleanly again. Only opaque wind/fade crop meshes such as Potato and Rice are rewritten onto a static shader. Fill beds stay on an opaque static shader so they never inherit item cutout or emission.
-- Water uses a player-safe alpha-blended shader with white vertex colours so the barrel interior shows through.
+- Water uses a player-safe alpha-blended shader with white vertex colours so the barrel interior shows through. The Water Barrel wet interior disc has a slight cool blue-teal hue so the submerged wood reads as seen through clear water.
 - Black Marble cubes render with outward faces, drop sparkle particles are stripped, and the bed stays dark charcoal instead of sampling the white sparkle texture.
 - Oats are exempt from the 0.50 shrink floor. The fill is a dense rice-style mound of tiny grains about 13% of the previous oat size, nestled flush into the existing oat bed with no air gap.
 

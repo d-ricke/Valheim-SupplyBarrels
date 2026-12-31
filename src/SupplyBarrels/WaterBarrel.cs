@@ -505,7 +505,8 @@ namespace SupplyBarrels
         private static Material VisualsWetInterior()
         {
             if (_wetMat != null) return _wetMat;
-            _wetMat = MakeTranslucentLiquid(null, new Color(0.08f, 0.07f, 0.05f, 0.55f), 0.55f, false);
+            // Dark wet wood with a slight cool blue-teal shift so the interior reads as wood seen through water.
+            _wetMat = MakeTranslucentLiquid(null, new Color(0.06f, 0.10f, 0.13f, 0.55f), 0.55f, false);
             _wetMat.name = "sb_water_wet_interior";
             return _wetMat;
         }
