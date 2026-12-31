@@ -17,6 +17,11 @@ Diagnostic follow-up for Valheim 1.0.32. Prefab names are unchanged. Barrel fill
 - Black Marble chunks spread out toward the inner staves like Stone and Flint, and the bed is darkened to match the marble instead of leaving a bright grey ring.
 - Dandelion and Thistle barrels pack a dense upright flower fill across the opening, and the plant bed sits lower and darker so it reads as shaded stems under a full barrel of blooms.
 - Liquid surfaces use token / word-boundary matching. `Kale` is no longer treated as ale (`"Kale".EndsWith("Ale")`), and names such as `SerpentScale`, `sapling`, `soil` and `foil` stay solid fills.
+- The Water Barrel and other clear liquids now use a translucent alpha-blended surface so the wet barrel interior shows through, with a darker wet disc underneath. Milk and thick meads stay mostly opaque.
+- Dandelions keep their earlier natural size, stack higher toward the rim, and the yellow flower cards clip at a higher cutoff so the heads read as flowers instead of solid squares.
+- Black Marble fills use tumbled roughly-cut cubic chunks with the vanilla Black Marble material, packed out to the inner staves.
+- Oats shrink toward the 0.50 floor and pack more densely on the existing oat bed.
+- Fill beds keep the same speckled graphic, but the palette is now the item's 1 or 2 dominant visible colours. Two-colour items such as Turnips, Carrots and Dandelions use both hues, shaded down. Single-colour items pair the main colour with a much darker shadow of itself.
 
 ## 0.0.31
 
