@@ -356,6 +356,8 @@ namespace SupplyBarrels
             float fitExtent = FitExtent(size, d1, d2, shape, itemName, wholePile);
             float fitFraction = FitFraction(shape, itemName, wholePile);
             float scale = NaturalScaleForOpening(fitExtent, opening, fitFraction, mul);
+            // Oat drops are large clusters; keep them at the 0.50 floor so the barrel fills with smaller grains.
+            if (IsOatItem(itemName)) scale = Mathf.Min(scale, NaturalScaleFloor * mul);
 
             // Base rotations: long items lie with their long axis along X, flat items lie with their thin axis up.
             // Thistle and dandelion stand heads-up so the barrel shows the flower heads instead of a sideways stalk bundle.
@@ -987,7 +989,7 @@ namespace SupplyBarrels
             if (IsTinyPackedBerry(itemName)) return 0.76f;
             if (IsBerryItem(itemName)) return 0.80f;
             if (IsFlintItem(itemName) || IsBlackMarbleItem(itemName)) return 0.78f;
-            if (IsOatItem(itemName)) return 0.58f;
+            if (IsOatItem(itemName)) return 0.52f;
             if (IsLumpItem(itemName)) return 0.84f;
             if (IsNailItem(itemName)) return 0.62f;
             if (IsFeatherItem(itemName)) return 0.64f;
@@ -1144,7 +1146,7 @@ namespace SupplyBarrels
             // toward the 0.50 floor so the barrel can pack a brim-full layer.
             if (IsNailItem(itemName)) return 0.20f;
             if (IsFeatherItem(itemName)) return 0.30f;
-            if (IsOatItem(itemName)) return 0.22f;
+            if (IsOatItem(itemName)) return 0.16f;
             if (wholePile) return LongFitFraction;
             if (IsBerryItem(itemName) || IsOnionItem(itemName) || IsTurnipItem(itemName) || KeepRoundProduce(itemName))
                 return RoundFitFraction;
@@ -1817,7 +1819,7 @@ namespace SupplyBarrels
             try
             {
                 if (itemPrefab != null)
-                    foreach (var r in itemPrefab.GetComponentsInChildren<Renderer>(true))
+                    foreach (var r in itemPrefab.GetComponentsInChildren<MeshRenderer>(true))
                         if (r != null && r.sharedMaterial != null) { src = r.sharedMaterial; break; }
             }
             catch (Exception) { }
@@ -1827,7 +1829,7 @@ namespace SupplyBarrels
                 {
                     var pile = Plugin.FindItemPrefab("BlackMarble");
                     if (pile != null)
-                        foreach (var r in pile.GetComponentsInChildren<Renderer>(true))
+                        foreach (var r in pile.GetComponentsInChildren<MeshRenderer>(true))
                             if (r != null && r.sharedMaterial != null) { src = r.sharedMaterial; break; }
                 }
                 catch (Exception) { }
@@ -1864,8 +1866,9 @@ namespace SupplyBarrels
                     v.Add(p[k]); n.Add(nrm);
                     uv.Add(new Vector2(k == 1 || k == 2 ? 1f : 0f, k >= 2 ? 1f : 0f));
                 }
-                t.Add(i); t.Add(i + 1); t.Add(i + 2);
-                t.Add(i); t.Add(i + 2); t.Add(i + 3);
+                // Clockwise when viewed from outside so the blocks are not back-face culled.
+                t.Add(i); t.Add(i + 2); t.Add(i + 1);
+                t.Add(i); t.Add(i + 3); t.Add(i + 2);
             }
             Face(Vector3.right, Vector3.forward, Vector3.up);
             Face(Vector3.left, Vector3.back, Vector3.up);
@@ -1957,83 +1960,84 @@ namespace SupplyBarrels
         }
 
         /// <summary>
-        /// Vegetation, grass and similar wind / near-camera shaders dither out in a circular
-        /// close-up eclipse and sway in the wind. Replace those with a static Valheim lit shader
-        /// while keeping albedo, colour, normals, cutout and emission.
-        /// Custom/Piece also exposes _RippleDistance for value noise, so that property alone
-        /// does not trigger a swap on an already-static lit shader.
+        /// Keep native item shaders. Emissive materials (Greydwarf Eye, Freeze Gland, Guck) and
+        /// alpha-cutout materials (Tomato, Dandelion, Carrot, Turnip, Feathers) stay on their
+        /// original shaders so glow and clipping survive. Wind sway and close-up camera fade are
+        /// zeroed on the original shader. Only opaque, non-cutout, non-emissive wind/fade meshes
+        /// such as Potato and Rice are rewritten onto Custom/Piece.
         /// </summary>
         internal static Material SanitizeBarrelMaterial(Material mat)
         {
             if (mat == null) return null;
-            if (!NeedsBarrelSanitize(mat)) return mat;
+            bool cutout = MaterialUsesCutout(mat);
+            bool emissive = MaterialIsEmissive(mat);
+            bool windOrFade = NeedsWindOrFadeQuiet(mat);
+            if (!cutout && !emissive && !windOrFade) return mat;
+            if ((cutout || emissive) && !windOrFade) return mat;
+
             int id = mat.GetInstanceID();
             if (SanitizedBarrelMats.TryGetValue(id, out var cached) && cached != null) return cached;
 
-            Texture mainTex = FirstMaterialTexture(mat, "_MainTex", "_DiffuseTex", "_BaseMap");
-            Texture bump = FirstMaterialTexture(mat, "_BumpMap", "_NormalMap", "_BumpTex");
-            Texture emissionMap = FirstMaterialTexture(mat, "_EmissionMap", "_EmissiveTex");
-            Color color = mat.HasProperty("_Color") ? mat.GetColor("_Color")
-                : (mat.HasProperty("_BaseColor") ? mat.GetColor("_BaseColor") : Color.white);
-            Color emission = mat.HasProperty("_EmissionColor") ? mat.GetColor("_EmissionColor")
-                : (mat.HasProperty("_EmissiveColor") ? mat.GetColor("_EmissiveColor") : Color.black);
-            float bumpScale = mat.HasProperty("_BumpScale") ? mat.GetFloat("_BumpScale") : 1f;
-            float cutoff = mat.HasProperty("_Cutoff") ? mat.GetFloat("_Cutoff") : 0.5f;
-            float metallic = mat.HasProperty("_Metallic") ? mat.GetFloat("_Metallic") : 0f;
-            float gloss = mat.HasProperty("_Glossiness") ? mat.GetFloat("_Glossiness")
-                : (mat.HasProperty("_Smoothness") ? mat.GetFloat("_Smoothness") : 0.2f);
-            bool cutout = MaterialUsesCutout(mat);
-            if (cutout && mat.name != null && mat.name.IndexOf("Dandelion", StringComparison.OrdinalIgnoreCase) >= 0)
-                cutoff = Mathf.Max(cutoff, 0.62f);
-
-            // Valheim's player build keeps Custom/Piece cutout compiled (straw roofs, beds).
-            // Unity Standard _ALPHATEST_ON is stripped, so leafy greens became solid black quads.
-            Shader lit = Shader.Find("Custom/Piece") ?? Shader.Find("Custom/Vegetation") ?? Shader.Find("Standard") ?? Shader.Find("Diffuse");
-            Material clean = lit != null ? new Material(lit) : new Material(mat);
-            clean.name = "sb_sanitized_" + (mat.name ?? "mat");
-            if (clean.HasProperty("_MainTex") && mainTex != null) clean.SetTexture("_MainTex", mainTex);
-            if (clean.HasProperty("_Color")) clean.SetColor("_Color", color);
-            if (clean.HasProperty("_BaseColor")) clean.SetColor("_BaseColor", color);
-            if (clean.HasProperty("_BumpMap") && bump != null)
+            Material clean;
+            if (cutout || emissive)
             {
-                clean.SetTexture("_BumpMap", bump);
-                clean.EnableKeyword("_NORMALMAP");
+                // Preserve the native clipping / emission shader. Only calm wind and camera fade.
+                clean = new Material(mat);
+                clean.name = "sb_sanitized_" + (mat.name ?? "mat");
+                DisableWindAndFade(clean);
             }
-            if (clean.HasProperty("_BumpScale")) clean.SetFloat("_BumpScale", bumpScale);
-            if (clean.HasProperty("_EmissionMap") && emissionMap != null) clean.SetTexture("_EmissionMap", emissionMap);
-            if (clean.HasProperty("_EmissionColor")) clean.SetColor("_EmissionColor", emission);
-            if (clean.HasProperty("_Metallic")) clean.SetFloat("_Metallic", metallic);
-            if (clean.HasProperty("_Glossiness")) clean.SetFloat("_Glossiness", gloss);
-            if (clean.HasProperty("_Smoothness")) clean.SetFloat("_Smoothness", gloss);
-
-            if (cutout)
-                ConfigurePieceCutout(clean, cutoff > 0.01f ? cutoff : 0.5f);
             else
             {
+                Texture mainTex = FirstMaterialTexture(mat, "_MainTex", "_DiffuseTex", "_BaseMap");
+                Texture bump = FirstMaterialTexture(mat, "_BumpMap", "_NormalMap", "_BumpTex");
+                Color color = mat.HasProperty("_Color") ? mat.GetColor("_Color")
+                    : (mat.HasProperty("_BaseColor") ? mat.GetColor("_BaseColor") : Color.white);
+                float bumpScale = mat.HasProperty("_BumpScale") ? mat.GetFloat("_BumpScale") : 1f;
+                float metallic = mat.HasProperty("_Metallic") ? mat.GetFloat("_Metallic") : 0f;
+                float gloss = mat.HasProperty("_Glossiness") ? mat.GetFloat("_Glossiness")
+                    : (mat.HasProperty("_Smoothness") ? mat.GetFloat("_Smoothness") : 0.2f);
+                Shader lit = Shader.Find("Custom/Piece") ?? Shader.Find("Standard") ?? Shader.Find("Diffuse");
+                clean = lit != null ? new Material(lit) : new Material(mat);
+                clean.name = "sb_sanitized_" + (mat.name ?? "mat");
+                if (clean.HasProperty("_MainTex") && mainTex != null) clean.SetTexture("_MainTex", mainTex);
+                if (clean.HasProperty("_Color")) clean.SetColor("_Color", color);
+                if (clean.HasProperty("_BaseColor")) clean.SetColor("_BaseColor", color);
+                if (clean.HasProperty("_BumpMap") && bump != null)
+                {
+                    clean.SetTexture("_BumpMap", bump);
+                    clean.EnableKeyword("_NORMALMAP");
+                }
+                if (clean.HasProperty("_BumpScale")) clean.SetFloat("_BumpScale", bumpScale);
+                if (clean.HasProperty("_Metallic")) clean.SetFloat("_Metallic", metallic);
+                if (clean.HasProperty("_Glossiness")) clean.SetFloat("_Glossiness", gloss);
+                if (clean.HasProperty("_Smoothness")) clean.SetFloat("_Smoothness", gloss);
                 if (clean.HasProperty("_Cutoff")) clean.SetFloat("_Cutoff", 0f);
                 clean.DisableKeyword("_ALPHATEST_ON");
                 clean.DisableKeyword("_ALPHABLEND_ON");
                 clean.DisableKeyword("_ALPHAPREMULTIPLY_ON");
                 clean.renderQueue = (int)RenderQueue.Geometry;
+                DisableWindAndFade(clean);
             }
 
-            DisableWindAndFade(clean);
             SanitizedBarrelMats[id] = clean;
             return clean;
         }
 
-        private static bool NeedsBarrelSanitize(Material mat)
+        private static bool MaterialIsEmissive(Material mat)
+        {
+            if (mat == null) return false;
+            try { if (mat.IsKeywordEnabled("_EMISSION")) return true; } catch (Exception) { }
+            if (mat.HasProperty("_EmissionColor") && Luma(mat.GetColor("_EmissionColor")) > 0.04f) return true;
+            if (mat.HasProperty("_EmissiveColor") && Luma(mat.GetColor("_EmissiveColor")) > 0.04f) return true;
+            if (FirstMaterialTexture(mat, "_EmissionMap", "_EmissiveTex") != null) return true;
+            return false;
+        }
+
+        private static bool NeedsWindOrFadeQuiet(Material mat)
         {
             if (mat == null || mat.shader == null) return false;
             string shader = mat.shader.name ?? "";
-            if (ShaderLooksStaticLit(shader))
-            {
-                // Opaque Custom/Piece can stay. Standard cutout (Feathers, Dandelion) must move to
-                // Custom/Piece cutout because the player build strips Standard alpha-test variants.
-                if (MaterialUsesCutout(mat) && shader.IndexOf("Custom/Piece", StringComparison.OrdinalIgnoreCase) < 0)
-                    return true;
-                return false;
-            }
+            if (ShaderLooksStaticLit(shader)) return false;
             if (ContainsAny(shader, "Vegetation", "Grass", "Foliage", "Plant", "Tree", "Leaf")) return true;
             foreach (var prop in new[]
             {
@@ -2044,10 +2048,12 @@ namespace SupplyBarrels
             {
                 if (mat.HasProperty(prop)) return true;
             }
-            // Vegetation wind ripple. Skip Custom/Piece / StaticRock, which reuse the name for noise.
             if (mat.HasProperty("_RippleDistance") && !ShaderLooksStaticLit(shader)) return true;
             return false;
         }
+
+        private static bool NeedsBarrelSanitize(Material mat) =>
+            MaterialUsesCutout(mat) || MaterialIsEmissive(mat) || NeedsWindOrFadeQuiet(mat);
 
         private static bool ShaderLooksStaticLit(string shader)
         {
@@ -2205,6 +2211,21 @@ namespace SupplyBarrels
                 if (c is Transform || c is MeshFilter || c is MeshRenderer || c is SkinnedMeshRenderer) continue;
                 SafeDestroy(c);
             }
+            StripParticleFx(root);
+        }
+
+        /// <summary>Drop prefab sparkle / VFX so fills never keep a ParticleSystemRenderer cloud.</summary>
+        private static void StripParticleFx(GameObject root)
+        {
+            if (root == null) return;
+            foreach (var pr in root.GetComponentsInChildren<ParticleSystemRenderer>(true))
+            {
+                if (pr == null) continue;
+                pr.enabled = false;
+                SafeDestroy(pr);
+            }
+            foreach (var ps in root.GetComponentsInChildren<ParticleSystem>(true))
+                SafeDestroy(ps);
         }
 
         private static void SafeDestroy(Component c)
@@ -2324,7 +2345,7 @@ namespace SupplyBarrels
 
         private static readonly HashSet<string> PileItems = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "BoneFragments", "BronzeNails", "IronNails", "Feathers",
+            "BoneFragments", "BronzeNails", "IronNails", "Feathers", "Oat", "Oats",
         };
 
         private static bool IsPileItem(string itemName) => itemName != null && PileItems.Contains(itemName);
@@ -3058,6 +3079,7 @@ namespace SupplyBarrels
                 foreach (var r in fill.GetComponentsInChildren<Renderer>(true))
                 {
                     if (r == null || IsFillBedRenderer(r.transform, fill.transform)) continue;
+                    if (!(r is MeshRenderer) && !(r is SkinnedMeshRenderer)) continue;
                     var mat = r.sharedMaterial;
                     if (mat == null) continue;
                     if (mat.HasProperty("_Color"))
@@ -3204,7 +3226,8 @@ namespace SupplyBarrels
             if (ItemIs(itemName, "Onion", "$item_onion")) return new Color(0.78f, 0.70f, 0.42f, 1f);
             if (NameHas(itemName, "tomato")) return new Color(0.74f, 0.16f, 0.12f, 1f);
             if (NameHas(itemName, "pumpkin")) return new Color(0.86f, 0.46f, 0.10f, 1f);
-            if (ItemIs(itemName, "GreydwarfEye", "$item_greydwarfeye") || NameHas(itemName, "greydwarf")) return new Color(0.62f, 0.70f, 0.42f, 1f);
+            if (ItemIs(itemName, "GreydwarfEye", "$item_greydwarfeye") || NameHas(itemName, "greydwarfeye")) return new Color(0.16f, 0.22f, 0.38f, 1f);
+            if (ItemIs(itemName, "Thistle", "$item_thistle") || NameHas(itemName, "thistle")) return new Color(0.18f, 0.22f, 0.16f, 1f);
             if (NameHas(itemName, "coal")) return new Color(0.22f, 0.22f, 0.24f, 1f);
             if (NameHas(itemName, "stone") && !IsBlackMarbleItem(itemName)) return new Color(0.50f, 0.50f, 0.48f, 1f);
             return new Color(0.58f, 0.50f, 0.40f, 1f);

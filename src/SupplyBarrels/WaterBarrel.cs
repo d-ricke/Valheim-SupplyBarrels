@@ -448,23 +448,22 @@ namespace SupplyBarrels
         /// </summary>
         internal static Material MakeTranslucentLiquid(Material src, Color tint, float alpha, bool glossy)
         {
-            Shader sh = Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Transparent") ?? Shader.Find("Standard");
+            // Custom/LitParticles and Sprites/Default are compiled into Valheim's player and
+            // actually alpha-blend. Standard Fade variants are stripped and render opaque.
+            Shader sh = Shader.Find("Custom/LitParticles") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Transparent");
             Material m = sh != null ? new Material(sh) : (src != null ? new Material(src) : new Material(Shader.Find("Diffuse")));
             m.name = src != null ? src.name + "_translucent" : "sb_liquid_translucent";
             tint.a = Mathf.Clamp01(alpha);
             if (m.HasProperty("_Color")) m.SetColor("_Color", tint);
             if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", tint);
+            if (m.HasProperty("_RendererColor")) m.SetColor("_RendererColor", tint);
+            if (m.HasProperty("_TintColor")) m.SetColor("_TintColor", tint);
             if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", Texture2D.whiteTexture);
-            if (m.shader != null && m.shader.name == "Standard")
+            if (m.HasProperty("_ZWrite")) m.SetInt("_ZWrite", 0);
+            if (m.shader != null && m.shader.name.IndexOf("LitParticles", StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                if (m.HasProperty("_Mode")) m.SetFloat("_Mode", 3f);
-                m.SetOverrideTag("RenderType", "Transparent");
-                m.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                m.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-                m.SetInt("_ZWrite", 0);
-                m.DisableKeyword("_ALPHATEST_ON");
                 m.EnableKeyword("_ALPHABLEND_ON");
-                m.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                m.SetOverrideTag("RenderType", "Transparent");
             }
             m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
             if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", glossy ? 0.92f : 0.35f);
@@ -542,6 +541,9 @@ namespace SupplyBarrels
             mesh.SetUVs(0, uv);
             mesh.SetTriangles(tris, 0);
             mesh.SetNormals(n);
+            var cols = new Color[v.Count];
+            for (int i = 0; i < cols.Length; i++) cols[i] = Color.white;
+            mesh.SetColors(cols);
             mesh.RecalculateBounds();
             return mesh;
         }

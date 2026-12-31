@@ -22,6 +22,10 @@ Diagnostic follow-up for Valheim 1.0.32. Prefab names are unchanged. Barrel fill
 - Black Marble fills use tumbled roughly-cut cubic chunks with the vanilla Black Marble material, packed out to the inner staves.
 - Oats shrink toward the 0.50 floor and pack more densely on the existing oat bed.
 - Fill beds keep the same speckled graphic, but the palette is now the item's 1 or 2 dominant visible colours. Two-colour items such as Turnips, Carrots and Dandelions use both hues, shaded down. Single-colour items pair the main colour with a much darker shadow of itself.
+- Item fills keep their native emissive and alpha-cutout shaders. Greydwarf Eyes and Thistle keep their glow, and Tomato, Dandelion, Carrot, Turnip and Feather cards clip cleanly again. Only opaque wind/fade crop meshes such as Potato and Rice are rewritten onto a static shader.
+- Water uses a player-safe alpha-blended shader with white vertex colours so the barrel interior shows through.
+- Black Marble cubes render with outward faces, drop sparkle particles are stripped, and the bed stays dark charcoal instead of sampling the white sparkle texture.
+- Oats split into smaller grains, sit at the 0.50 scale floor, and pack more densely.
 
 ## 0.0.31
 
