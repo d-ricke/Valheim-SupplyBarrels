@@ -675,7 +675,8 @@ namespace SupplyBarrels
             if (water) return 0.46f;
             if (HasNameToken(itemName, "milk")) return 0.94f;
             if (LooksLikeMead(itemName) || LooksLikeMeadBase(itemName)) return 0.86f;
-            if (HasNameToken(itemName, "sap", "oil", "honey")) return 0.90f;
+            if (HasNameToken(itemName, "sap")) return 0.74f;
+            if (HasNameToken(itemName, "oil", "honey")) return 0.90f;
             return 0.62f;
         }
 
@@ -697,8 +698,13 @@ namespace SupplyBarrels
                 return new Color(0.22f, 0.42f, 0.40f, 1f);
             if (HasNameToken(key, "milk") || HasNameToken(displayName, "milk"))
                 return new Color(0.93f, 0.90f, 0.82f, 1f);
-            if (ItemIs(key, "Sap", "$item_sap") || HasNameToken(key, "sap"))
-                return new Color(0.78f, 0.52f, 0.16f, 1f);
+            if (ItemIs(key, "Sap", "$item_sap") || HasNameToken(key, "sap") || HasNameToken(displayName, "sap"))
+            {
+                Color sapIcon = SampleLiquidIconColor(itemPrefab, FirstNonEmpty(key, "Sap"));
+                if (sapIcon.a > 0f && sapIcon.g > sapIcon.r + 0.08f && sapIcon.g >= sapIcon.b)
+                    return sapIcon;
+                return new Color(0.32f, 0.94f, 0.22f, 1f);
+            }
             if (NameHas(key, "poison")) return new Color(0.18f, 0.62f, 0.28f, 1f);
             if (NameHas(key, "frost")) return new Color(0.42f, 0.78f, 0.88f, 1f);
             if (NameHas(key, "health") || NameHas(key, "healing")) return new Color(0.72f, 0.22f, 0.16f, 1f);

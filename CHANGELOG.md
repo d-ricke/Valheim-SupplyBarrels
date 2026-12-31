@@ -26,6 +26,7 @@ Diagnostic follow-up for Valheim 1.0.32. Prefab names are unchanged. Barrel fill
 - Water uses a player-safe alpha-blended shader with white vertex colours so the barrel interior shows through. The Water Barrel wet interior disc has a slight cool blue-teal hue so the submerged wood reads as seen through clear water.
 - Black Marble cubes render with outward faces, drop sparkle particles are stripped, and the bed stays dark charcoal instead of sampling the white sparkle texture.
 - Oats are exempt from the 0.50 shrink floor. The fill is a dense rice-style mound of tiny grains about 13% of the previous oat size, nestled flush into the existing oat bed with no air gap.
+- Yggdrasil Sap liquid surfaces use a vivid luminous Mistlands green matching the Sap icon, instead of the old reddish-amber tint.
 
 ## 0.0.31
 
