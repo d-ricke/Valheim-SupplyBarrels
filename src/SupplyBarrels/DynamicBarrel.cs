@@ -294,7 +294,10 @@ namespace SupplyBarrels
                     return false;
                 }
             }
-            if ((AllowEquipment == null || !AllowEquipment.Value) && Gear.Contains(item.m_shared.m_itemType))
+            // Tar Coating and similar mods can retag Tar as a Tool/Utility/weapon. Classic barrel
+            // supplies stay allowed even when their item type was changed to gear.
+            bool classicSupply = Plugin.IsDefinedSupplyItem(KeyOf(item), item.m_shared.m_name);
+            if (!classicSupply && (AllowEquipment == null || !AllowEquipment.Value) && Gear.Contains(item.m_shared.m_itemType))
             {
                 message = $"{StencilLabels.LocalizedName(item, null, KeyOf(item))} cannot be stored in a Supply Barrel (weapons, tools and armor go on racks and stands)";
                 return false;

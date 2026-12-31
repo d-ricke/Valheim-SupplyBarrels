@@ -1002,6 +1002,27 @@ namespace SupplyBarrels
             return PrefabManager.Instance.GetPrefab(name);
         }
 
+        /// <summary>
+        /// True for items that already have a classic SupplyBarrels barrel, such as Tar, Resin and Coal.
+        /// Mods can retag those supplies as tools or weapons; they must still go into a Supply Barrel.
+        /// </summary>
+        internal static bool IsDefinedSupplyItem(string itemPrefab, string sharedName = null)
+        {
+            if (string.IsNullOrEmpty(itemPrefab) && string.IsNullOrEmpty(sharedName)) return false;
+            foreach (var def in Definitions)
+            {
+                if (def == null || string.IsNullOrEmpty(def.Item)) continue;
+                if (!string.IsNullOrEmpty(itemPrefab) && def.Item.Equals(itemPrefab, StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (!string.IsNullOrEmpty(sharedName) && def.Item.Equals(sharedName, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            if (!string.IsNullOrEmpty(itemPrefab) && itemPrefab.Equals("Tar", StringComparison.OrdinalIgnoreCase)) return true;
+            if (!string.IsNullOrEmpty(sharedName) && (sharedName.Equals("Tar", StringComparison.OrdinalIgnoreCase) || sharedName.Equals("$item_tar", StringComparison.OrdinalIgnoreCase)))
+                return true;
+            return false;
+        }
+
         private bool BuildBarrel(BarrelDef def, BarrelRuntime rt, string baseName, GameObject itemPrefab, bool inMainScene)
         {
             GameObject clone = PrefabManager.Instance.CreateClonedPrefab(def.Prefab, baseName);
