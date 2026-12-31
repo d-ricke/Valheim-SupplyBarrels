@@ -29,6 +29,7 @@ Diagnostic follow-up for Valheim 1.0.32. Prefab names are unchanged. Barrel fill
 - Yggdrasil Sap liquid surfaces use a vivid luminous Mistlands green matching the Sap icon, instead of the old reddish-amber tint.
 - Corn keeps its cob shape and material, but the barrel now stacks more cobs and raises the mound so the pile domes up to and slightly above the rim like Garlic and Blueberries.
 - Tar and the other classic barrel supplies stay allowed in a Supply Barrel even if a mod such as Tar Coating retags them as a tool, utility item or weapon. Tar still fills as dark glossy lumps rather than a liquid surface.
+- Wood Holders fill the cradle across the full interior width. Logs sit snug against the inner faces of the side posts without clipping, and a full holder stacks up toward the top of the posts.
 
 ## 0.0.31
 
