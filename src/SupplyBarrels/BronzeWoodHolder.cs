@@ -1592,7 +1592,7 @@ namespace SupplyBarrels
                 _pitchY = Mathf.Max(bodyH * 0.60f, _pitchY * 0.95f);
                 FitPile(mul);
             }
-            // 0.0.32: fill the cradle interior out to the posts and up toward the post tops.
+            // 0.1.0: fill the cradle interior out to the posts and up toward the post tops.
             PlanPostClearance(mul);
             // Slot cap: drop the top layer(s) first so the pile still spans the full interior width.
             while (_nestDepth * _nestLayers > MaxSlots && _nestLayers > 1) _nestLayers--;
