@@ -104,7 +104,7 @@ namespace SupplyBarrels
     {
         public const string PluginGuid = "com.daeth.supplybarrels";
         public const string PluginName = "SupplyBarrels";
-        public const string PluginVersion = "0.0.31";
+        public const string PluginVersion = "0.1.0";
         public const string Category = "Supply Barrels";
         public const string CategoryStacks = "Supply Stacks";
         public const string CategoryTables = "Display Tables";
@@ -1002,6 +1002,27 @@ namespace SupplyBarrels
             return PrefabManager.Instance.GetPrefab(name);
         }
 
+        /// <summary>
+        /// True for items that already have a classic SupplyBarrels barrel, such as Tar, Resin and Coal.
+        /// Mods can retag those supplies as tools or weapons; they must still go into a Supply Barrel.
+        /// </summary>
+        internal static bool IsDefinedSupplyItem(string itemPrefab, string sharedName = null)
+        {
+            if (string.IsNullOrEmpty(itemPrefab) && string.IsNullOrEmpty(sharedName)) return false;
+            foreach (var def in Definitions)
+            {
+                if (def == null || string.IsNullOrEmpty(def.Item)) continue;
+                if (!string.IsNullOrEmpty(itemPrefab) && def.Item.Equals(itemPrefab, StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (!string.IsNullOrEmpty(sharedName) && def.Item.Equals(sharedName, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            if (!string.IsNullOrEmpty(itemPrefab) && itemPrefab.Equals("Tar", StringComparison.OrdinalIgnoreCase)) return true;
+            if (!string.IsNullOrEmpty(sharedName) && (sharedName.Equals("Tar", StringComparison.OrdinalIgnoreCase) || sharedName.Equals("$item_tar", StringComparison.OrdinalIgnoreCase)))
+                return true;
+            return false;
+        }
+
         private bool BuildBarrel(BarrelDef def, BarrelRuntime rt, string baseName, GameObject itemPrefab, bool inMainScene)
         {
             GameObject clone = PrefabManager.Instance.CreateClonedPrefab(def.Prefab, baseName);
@@ -1042,7 +1063,15 @@ namespace SupplyBarrels
                 try
                 {
                     int removed = Visuals.RemoveCarrots(clone);
-                    if (removed == 0) Log.LogWarning($"No carrot objects found on the {OdinCarrotBarrel} clone for {def.DisplayName}.");
+                    if (removed == 0)
+                    {
+                        // 0.0.23+: UniformBarrel.Apply already hides the cloned OH_Carrots shell, so a clean
+                        // clone with no leftover carrot children is expected and is not a warning.
+                        if (UniformBarrel.IsUniform(clone))
+                            Log.LogDebug($"No carrot objects found on the {OdinCarrotBarrel} clone for {def.DisplayName}; uniform barrel shell is already clean.");
+                        else
+                            Log.LogWarning($"No carrot objects found on the {OdinCarrotBarrel} clone for {def.DisplayName}.");
+                    }
                 }
                 catch (Exception e) { Log.LogWarning($"Could not remove carrots from {def.DisplayName}: {e.Message}"); }
             }
@@ -1053,6 +1082,8 @@ namespace SupplyBarrels
                 {
                     if (string.Equals(def.Item, "rice", StringComparison.OrdinalIgnoreCase))
                         Visuals.AddRiceFill(clone, itemPrefab, VisualScale.Value, openTop);
+                    else if (Visuals.IsOatItem(def.Item))
+                        Visuals.AddOatFill(clone, itemPrefab, VisualScale.Value, openTop);
                     else
                     {
                         Visuals.AddItemPile(clone, itemPrefab, VisualScale.Value, openTop, def.Item);

@@ -1083,6 +1083,7 @@ namespace SupplyBarrels
             if (sig == _signature) return;
             _signature = sig;
             WallQuiver.SetBundle(_bundle, count, b2, look2, scale);
+            WearGuard.Sync(gameObject);
         }
     }
 

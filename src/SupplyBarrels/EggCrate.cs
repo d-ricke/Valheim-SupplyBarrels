@@ -1102,6 +1102,7 @@ namespace SupplyBarrels
             if (sig == _signature) return;
             _signature = sig;
             EggCrate.SetEggs(_eggs, kinds, scale);
+            WearGuard.Sync(gameObject);
         }
     }
 }

@@ -345,7 +345,8 @@ namespace SupplyBarrels
             var sample = MakeSourceVisual(source, holder.transform, flatRug);
             if (flatRug && (sample == null || !Visuals.TryGetLocalBounds(sample, root.worldToLocalMatrix, out _)))
             {
-                Plugin.Log?.LogWarning($"SupplyBarrels: {clone.name}: rug prefab {rugName} has no visible mesh; using the item mesh instead.");
+                Plugin.Log?.LogDebug($"SupplyBarrels: {clone.name}: rug prefab {rugName} has no visible mesh; using the item mesh instead.");
+                unusableRugs.Add(def.Prefab);
                 flatRug = false; source = item; rugName = null;
                 sample = MakeSourceVisual(source, holder.transform, false);
             }
@@ -533,6 +534,7 @@ namespace SupplyBarrels
                 : "item mesh";
             stackSource[def.Prefab] = flatRug ? "rug" : (flatten ? "flat" : "item");
             Plugin.Log?.LogInfo($"SupplyBarrels: {clone.name} pile: {placed.Count} pieces, source {how}, item size {size.x:0.###}x{size.y:0.###}x{size.z:0.###}, scale {scale:0.###}, pile {total.size.x:0.##}x{total.size.y:0.##}x{total.size.z:0.##} m.");
+            WearGuard.Sync(clone);
             return true;
         }
 
@@ -596,6 +598,8 @@ namespace SupplyBarrels
         private static readonly Dictionary<string, string> stackSource = new Dictionary<string, string>(StringComparer.Ordinal);
         private static readonly Dictionary<string, StackDef> rolledStacks = new Dictionary<string, StackDef>(StringComparer.Ordinal);
         private static readonly Dictionary<string, GameObject> builtItems = new Dictionary<string, GameObject>(StringComparer.Ordinal);
+        /// <summary>Rug prefabs that exist but have no visible mesh; skip later upgrade retries so the fallback is not logged twice.</summary>
+        private static readonly HashSet<string> unusableRugs = new HashSet<string>(StringComparer.Ordinal);
 
         private static bool IsRolledHide(string item) => item != null && FlatRugCandidates.ContainsKey(item);
 
@@ -775,6 +779,7 @@ namespace SupplyBarrels
             {
                 var def = kv.Value;
                 if (!stackSource.TryGetValue(def.Prefab, out var src) || src == "rug") continue;
+                if (unusableRugs.Contains(def.Prefab)) continue;
                 if (!StacksByPrefab.TryGetValue(def.Prefab, out var rt) || rt.PrefabObject == null) continue;
                 if (!builtItems.TryGetValue(def.Prefab, out var item) || item == null) continue;
                 if (FindFlatRug(def.Item, out _) == null) continue;

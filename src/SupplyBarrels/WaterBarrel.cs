@@ -193,6 +193,7 @@ namespace SupplyBarrels
             float scale = Plugin.VisualScale != null ? Mathf.Clamp(Plugin.VisualScale.Value, 0.2f, 3f) : 1f;
             var surface = holder.Find(SurfaceName);
             if (surface != null) surface.localScale = new Vector3(scale, 1f, scale);
+            WearGuard.Sync(barrel);
         }
 
         // ------------------------------------------------------------ clearing the cloudberries
@@ -209,6 +210,7 @@ namespace SupplyBarrels
                 UnityEngine.Object.DestroyImmediate(go);
             }
             Visuals.PruneLodGroups(barrel);
+            WearGuard.Sync(barrel);
             return toRemove.Count;
         }
 
@@ -296,6 +298,14 @@ namespace SupplyBarrels
             var holder = new GameObject(HolderName);
             holder.transform.SetParent(barrel.transform, false);
             holder.layer = barrel.layer;
+            var wet = new GameObject("sb_liquid_wet");
+            wet.transform.SetParent(holder.transform, false);
+            wet.layer = barrel.layer;
+            wet.transform.localPosition = new Vector3(center.x, waterY - 0.028f, center.z);
+            wet.AddComponent<MeshFilter>().sharedMesh = MakeDisc(radius * 0.98f, 48);
+            var wetMr = wet.AddComponent<MeshRenderer>();
+            wetMr.sharedMaterial = VisualsWetInterior();
+            wetMr.shadowCastingMode = ShadowCastingMode.Off;
             var surf = new GameObject(SurfaceName);
             surf.transform.SetParent(holder.transform, false);
             surf.layer = barrel.layer;
@@ -417,19 +427,48 @@ namespace SupplyBarrels
             }
             m.name = "sb_water_surface";
             bool wellLike = _surfaceSource != null && _surfaceSource.StartsWith("well", StringComparison.Ordinal);
-            if (!wellLike || m.shader == null || m.shader.name == "Standard")
+            var c = new Color(0.22f, 0.42f, 0.40f, 0.46f);
+            if (wellLike && m.HasProperty("_ColorTop"))
             {
-                // Mock/Standard material: give it the well water's colours (JVLmock_water_hottub: _ColorTop 0.315,0.524,0.361)
-                // and a glossy finish. A real water shader keeps its own settings.
-                var c = new Color(0.22f, 0.42f, 0.40f, 1f);
-                if (wellLike && m.HasProperty("_ColorTop")) c = m.GetColor("_ColorTop");
-                if (m.HasProperty("_Color")) m.SetColor("_Color", c);
-                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
-                if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.92f);
-                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
+                c = m.GetColor("_ColorTop");
+                c.a = 0.46f;
             }
+            // Custom/Water on a small barrel disc reads as solid paint. Use a player-safe
+            // alpha-blended surface so the wet barrel interior shows through.
+            m = MakeTranslucentLiquid(m, c, 0.46f, true);
             if (wellLike) SoftenWaves(m);
             _surfaceMat = m;
+            return m;
+        }
+
+        /// <summary>
+        /// Builds a translucent liquid material that actually blends in Valheim's player build.
+        /// Sprites/Default and Unlit/Transparent are already used by stencil labels; Standard Fade
+        /// is the glossy fallback when those are missing.
+        /// </summary>
+        internal static Material MakeTranslucentLiquid(Material src, Color tint, float alpha, bool glossy)
+        {
+            // Custom/LitParticles and Sprites/Default are compiled into Valheim's player and
+            // actually alpha-blend. Standard Fade variants are stripped and render opaque.
+            Shader sh = Shader.Find("Custom/LitParticles") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Transparent");
+            Material m = sh != null ? new Material(sh) : (src != null ? new Material(src) : new Material(Shader.Find("Diffuse")));
+            m.name = src != null ? src.name + "_translucent" : "sb_liquid_translucent";
+            tint.a = Mathf.Clamp01(alpha);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", tint);
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", tint);
+            if (m.HasProperty("_RendererColor")) m.SetColor("_RendererColor", tint);
+            if (m.HasProperty("_TintColor")) m.SetColor("_TintColor", tint);
+            if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", Texture2D.whiteTexture);
+            if (m.HasProperty("_ZWrite")) m.SetInt("_ZWrite", 0);
+            if (m.shader != null && m.shader.name.IndexOf("LitParticles", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                m.EnableKeyword("_ALPHABLEND_ON");
+                m.SetOverrideTag("RenderType", "Transparent");
+            }
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", glossy ? 0.92f : 0.35f);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", glossy ? 0.92f : 0.35f);
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
             return m;
         }
 
@@ -462,6 +501,16 @@ namespace SupplyBarrels
         /// <summary>Circular liquid disc used by the Water Barrel and by dynamic liquid fills.</summary>
         internal static Mesh SharedLiquidDisc(float radius) => MakeDisc(radius, 48);
 
+        private static Material _wetMat;
+        private static Material VisualsWetInterior()
+        {
+            if (_wetMat != null) return _wetMat;
+            // Dark wet wood with a slight cool blue-teal shift so the interior reads as wood seen through water.
+            _wetMat = MakeTranslucentLiquid(null, new Color(0.06f, 0.10f, 0.13f, 0.55f), 0.55f, false);
+            _wetMat.name = "sb_water_wet_interior";
+            return _wetMat;
+        }
+
         /// <summary>Flat disc of radius r with separate top (normals up) and bottom (normals down) faces.</summary>
         private static Mesh MakeDisc(float r, int seg)
         {
@@ -493,6 +542,9 @@ namespace SupplyBarrels
             mesh.SetUVs(0, uv);
             mesh.SetTriangles(tris, 0);
             mesh.SetNormals(n);
+            var cols = new Color[v.Count];
+            for (int i = 0; i < cols.Length; i++) cols[i] = Color.white;
+            mesh.SetColors(cols);
             mesh.RecalculateBounds();
             return mesh;
         }

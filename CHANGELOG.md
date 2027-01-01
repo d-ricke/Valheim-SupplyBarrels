@@ -1,6 +1,27 @@
 # Changelog
 
-All notable changes to SupplyBarrels are listed here. Versions follow the `0.0.x` scheme.
+All notable changes to SupplyBarrels are listed here. Versions follow the `0.x.y` scheme.
+
+## 0.1.0 - 2026-12-31
+
+Valheim 1.0.32 release. Prefab names are unchanged, so existing worlds keep placed pieces and stored items.
+
+- Placed SupplyBarrels pieces no longer leave destroyed child `Renderer`s in Valheim `WearNTear`'s Awake cache. `WearNTear.UpdateBiome()` reads `renderer.bounds` with no destroyed-object check, so a live fill, label, liquid surface or display rebuild could throw `NullReferenceException`. After those visual rebuilds the mod refreshes `WearNTear.m_renderers` from the current child meshes, and `UpdateBiome` prunes any remaining stale entries before vanilla uses them.
+- The 28 expected startup warnings are quieted. Clean `OH_Carrots` clones with no leftover carrot children, Asksvin and Moose hide-stack mesh fallbacks, and the Wood Holder Blackwood unreadable-mesh fallback now log at Debug.
+- Item fills keep their native emissive and alpha-cutout shaders. Greydwarf Eyes and Thistle keep their glow. Tomato, Dandelion, Carrot and Turnip stay on their original clipping shaders so punched cards no longer render as solid dark squares. Only opaque wind/fade crop meshes such as Potato and Rice are rewritten onto a static shader.
+- Liquid surfaces use token / word-boundary matching. `Kale` is no longer treated as ale, and names such as `SerpentScale`, `sapling`, `soil` and `foil` stay solid fills.
+- Fill beds keep the same speckled graphic, but the palette is now the item's 1 or 2 dominant visible colours. Two-colour items such as Turnips, Carrots and Dandelions use both hues, shaded down. Single-colour items pair the main colour with a much darker shadow of itself. Fill beds stay on an opaque static shader so they never inherit item cutout or emission.
+- Carrot greens are scaled down on their own leaf meshes and the orange roots face out, so the barrel reads as carrots rather than a bush of giant leaves.
+- The Turnip speckled bed is a muted shaded gold-brown instead of stark snow-white.
+- Dandelions keep their earlier natural size and stack higher toward the rim. Thistle barrels stay densely packed, with a lower darker plant bed under the blooms.
+- Black Marble fills use tumbled roughly-cut cubic chunks with the vanilla Black Marble material, packed out to the inner staves. Sparkle particles are stripped, and the bed stays dark charcoal.
+- Oats are a dense rice-style mound of tiny grains about 13% of the previous oat size, nestled flush into the existing oat bed with no air gap.
+- The Water Barrel and other clear liquids use a translucent alpha-blended surface so the wet barrel interior shows through. Milk and thick meads stay mostly opaque. The Water Barrel wet interior disc has a slight cool blue-teal hue so the submerged wood reads as seen through clear water.
+- Yggdrasil Sap liquid surfaces use a vivid luminous Mistlands green matching the Sap icon, instead of the old reddish-amber tint.
+- Corn keeps the earlier cob orientation, scale and placement, with yellow kernels facing up. A few more ears are stacked on top of that same mound.
+- The Feathers barrel uses broad arched double-sided cards textured from the Feathers inventory icon on a lit alpha-cutout material, layered densely across the barrel mouth above the pale feather bed.
+- Tar and the other classic barrel supplies stay allowed in a Supply Barrel even if a mod such as Tar Coating retags them as a tool, utility item or weapon. Tar still fills as dark glossy lumps rather than a liquid surface.
+- Wood Holders fill the cradle across the full interior width. Logs sit snug against the inner faces of the side posts without clipping, and a full holder stacks up toward the top of the posts.
 
 ## 0.0.31
 

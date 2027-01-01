@@ -28,7 +28,7 @@ namespace SupplyBarrels
     /// procedurally modelled hearthside firewood cradle (two flared U-shaped side cradles on splayed feet, two lower
     /// crossbars, upper tie rails, a riveted centre strap and side X-braces), each built on a stripped piece_chest_wood
     /// clone so it keeps Piece, WearNTear, ZNetView and Container. Every tier stores the six Valheim wood types and shows
-    /// up to 24 chunky faceted logs, bottom row first, in proportion to how full that tier's container is. Visible logs
+    /// a full pile of chunky faceted logs across the cradle, bottom row first, in proportion to how full that tier's container is. Visible logs
     /// are tinted by the wood types stored. Comfort is 0.
     /// </summary>
     internal static class BronzeWoodHolder
@@ -1267,7 +1267,7 @@ namespace SupplyBarrels
         private static int _nestDepth = 3, _nestLayers = 4;
         private const float NestMinFrac = 0.60f;    // never closer than 60% of the AABB (avoid heavy interpenetration)
         private const float NestMaxFrac = 0.92f;    // always at least a little tighter than the AABB
-        private const int MaxSlots = 40;            // 0.0.24: dense pile in the enlarged cradle
+        private const int MaxSlots = 80;            // full cradle: enough columns and layers to fill the posts
         // 0.0.24: the cradle is ~50% larger in height and depth than the 0.0.21-0.0.23 plan (length, supports at
         // 20%/80% and the 0.05 m beams unchanged). The pile inside is packed at the tight nest pitch.
         private const float CradleGrow = 1.5f;
@@ -1399,7 +1399,7 @@ namespace SupplyBarrels
             vis.transform.localPosition -= b.center;
             if (!MeasureWood(vis, toRoot, pts, out b, out havePts)) { UnityEngine.Object.DestroyImmediate(vis); return null; }
             size = b.size;
-            if (!havePts) Plugin.Log?.LogWarning($"Wood Holder: {name} mesh is not readable; size uses renderer bounds and may be loose.");
+            if (!havePts) Plugin.Log?.LogDebug($"Wood Holder: {name} mesh is not readable; size uses renderer bounds and may be loose.");
             if (size.x < 0.05f) { UnityEngine.Object.DestroyImmediate(vis); return null; }
             return vis;
         }
@@ -1592,11 +1592,11 @@ namespace SupplyBarrels
                 _pitchY = Mathf.Max(bodyH * 0.60f, _pitchY * 0.95f);
                 FitPile(mul);
             }
-            // Slot cap: drop the top layer(s) first, then outer depth, so the pile never exceeds the slots.
+            // 0.1.0: fill the cradle interior out to the posts and up toward the post tops.
+            PlanPostClearance(mul);
+            // Slot cap: drop the top layer(s) first so the pile still spans the full interior width.
             while (_nestDepth * _nestLayers > MaxSlots && _nestLayers > 1) _nestLayers--;
             while (_nestDepth * _nestLayers > MaxSlots && _nestDepth > 1) _nestDepth--;
-            // 0.0.26: posts and depth are set last, after pitch tightening and the slot cap.
-            PlanPostClearance(mul);
         }
 
         /// <summary>Counts how many logs at the current pitch fit across the enlarged pile depth and up its height.</summary>
@@ -1672,9 +1672,9 @@ namespace SupplyBarrels
         }
 
         /// <summary>
-        /// 0.0.26: choose the post Z so the outermost logs (full mesh, plus Z jitter, yaw, roll and pitch) stay
-        /// PostClearance inside the posts' inner faces. Depth is reduced only if keeping it would push the posts
-        /// more than MaxPostWiden past their 0.0.25 position. Also records how far logs could dip below the bed.
+        /// Fill the cradle across its full interior: keep the grown post span, add columns until the next
+        /// log would reach the post inner faces, and leave PostClearance so the outer logs rest snug
+        /// without clipping. Also records how far logs could dip below the bed.
         /// </summary>
         private static void PlanPostClearance(float mul)
         {
@@ -1684,18 +1684,31 @@ namespace SupplyBarrels
             _logDownBot = downBot;
             _logDownUp = downUp;
             float halfZ = Mathf.Max(halfZUp, halfZBot);
-            int depth = Mathf.Max(1, _nestDepth);
-            while (depth > 1)
+            float bodyHalf = 0.5f * Mathf.Max(0.01f, _nestD * mul);
+            float postZ = _basePostZ;
+            float inner = postZ - PostHalfZ - PostClearance;
+            int depth = 1;
+            while (depth < 12)
             {
-                float need = OuterLogZ(depth, mul, halfZ) + PostClearance + PostHalfZ;
-                if (need <= _basePostZ + MaxPostWiden) break;
-                depth--;
+                // Fit the visible nested body across the cradle; worst-case AABB only widens the posts.
+                float nextOuter = OuterLogZ(depth + 1, mul, bodyHalf);
+                if (nextOuter > inner) break;
+                depth++;
             }
             _nestDepth = depth;
-            float needZ = OuterLogZ(depth, mul, halfZ) + PostClearance + PostHalfZ;
-            _zPost = Mathf.Max(_basePostZ, needZ);
+            float outerBody = OuterLogZ(depth, mul, bodyHalf);
+            if (depth > 1 && outerBody < inner - 0.004f)
+            {
+                float targetCenter = inner - bodyHalf - ZJitterFrac * _pitchZ;
+                float span = (depth - 1) * 0.5f;
+                if (span > 0.001f && targetCenter > 0f)
+                    _pitchZ = Mathf.Max(_pitchZ, targetCenter / span);
+            }
+            float outer = OuterLogZ(depth, mul, halfZ);
+            float needZ = outer + PostClearance + PostHalfZ;
+            _zPost = Mathf.Max(postZ, needZ);
             _postInnerZ = _zPost - PostHalfZ;
-            _logOuterZ = OuterLogZ(depth, mul, halfZ);
+            _logOuterZ = outer;
         }
         private static float _logDownBot, _logDownUp;
 
@@ -2107,6 +2120,7 @@ namespace SupplyBarrels
             if (sig == _signature) return;
             _signature = sig;
             BronzeWoodHolder.SetLogCount(_logs, count, tints, kinds, false);
+            WearGuard.Sync(gameObject);
         }
     }
 
